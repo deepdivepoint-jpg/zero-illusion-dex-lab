@@ -1,5 +1,12 @@
 # Change history
 
+## 0.3.1 · 2026-12-11
+
+- Label RWA prices and proceeds as scenarios. All seven instruments return null live NAV. The default NVDAx $1,000 scenario yields $995.20.
+- Require explicit custom receipt evidence and validate the decoded slippage cap in integer units. Reject incomplete native balance arrays.
+- Load the historical wallet trade window and retain discovered fills. Validate replacement captures with the release loader and retain the archived v1/RWA evidence.
+- Re-fund resampled signals with shared cash and position locks. Default funded P&L is −$661.64, with 67/100 ruin paths and a 74.77% upper confidence bound.
+
 ## 0.3.0 · 2026-12-11
 
 Added the standalone integer settlement and statistical reference kernel (`backend/app/kernel.py`), finalized Solana `v1` transaction ledger reconciliation (`POST /api/v1/autopsy/ledger-receipt`), read-only pre-sign hard-floor veto receipts (`POST /api/v1/guard/evaluate`), 7-asset RWA `Session × Size` execution analysis (`GET /api/v1/rwa/assets`, `POST /api/v1/rwa/session-size`), direct `wallet -> signature -> pool` discovery, side-specific Theil-Sen `TapeProxy` effective depth, and 4-switch 16-coalition exact Shapley backtest attribution.

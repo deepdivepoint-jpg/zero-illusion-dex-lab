@@ -1,4 +1,4 @@
-"""FastAPI Server for ZeroIllusion DEX Lab v0.3.0 (Track: Trading & Financial Markets with CoinGecko Data)."""
+"""FastAPI Server for ZeroIllusion DEX Lab v0.3.1 (Track: Trading & Financial Markets with CoinGecko Data)."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ from app.solana_rpc.parser import SolanaRpcInspector
 
 app = FastAPI(
     title="ZeroIllusion DEX Lab API",
-    version="0.3.0",
+    version="0.3.1",
     description="1-lamport Solana v1 ledger receipts, pre-sign hard-floor veto guard, RWA session×size execution curves, and 16-coalition Shapley stress replay powered by CoinGecko Onchain API.",
 )
 
@@ -71,7 +71,7 @@ def get_health(check_live_rpc: bool = Query(default=False)) -> dict:
     return {
         "status": "ok",
         "service": "zero-illusion-dex-lab",
-        "version": "0.3.0",
+        "version": "0.3.1",
         "active_coingecko_tier": cg_client.active_tier,
         "analyst_pro_key_configured": bool(cg_client.pro_api_key),
         "verified_snapshot_loaded": bool(snap.get("pools")),

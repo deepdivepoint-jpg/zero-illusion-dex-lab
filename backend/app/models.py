@@ -1,9 +1,11 @@
-"""ZeroIllusion DEX Lab v0.3.0 — Pydantic v2 schemas with 100% traceable CoinGecko & Solana provenance."""
+"""ZeroIllusion DEX Lab v0.3.1 — Pydantic v2 schemas with 100% traceable CoinGecko & Solana provenance."""
 
 from __future__ import annotations
 
 from typing import Annotated, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from app.execution_guard.presets import PRESET_OVERRIDES
 
 
 class DataProvenance(BaseModel):
@@ -341,32 +343,51 @@ class ExecutionGuardRequest(BaseModel, allow_inf_nan=False):
             "nvdax_250_pass_regular",
             "nvdax_stale_slot_veto",
             "nvdax_unverified_quote_slot_veto",
+            "nvdax_budget_scenario",
             "custom",
         ]
     ] = None
-    pair_label: str = "NVDAx / USDC"
-    input_mint: str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
-    output_mint: str = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh"
-    amount_in_raw: int = Field(default=1_000_000_000, gt=0)
-    benchmark_out_raw: int = Field(default=1_000_000, gt=0)
-    max_all_in_loss_bps: int = Field(default=100, ge=0, le=5000)
-    external_cost_out_raw: int = Field(default=1_000, ge=0)
-    quoted_out_raw: int = Field(default=995_000, gt=0)
-    required_tail_buffer_bps: int = Field(default=55, ge=0, le=5000)
-    user_slippage_cap_bps: int = Field(default=75, ge=0, le=5000)
+    pair_label: str = "Custom pair"
+    input_mint: str = Field(min_length=1)
+    output_mint: str = Field(min_length=1)
+    amount_in_raw: int = Field(gt=0)
+    benchmark_out_raw: int = Field(gt=0)
+    max_all_in_loss_bps: int = Field(ge=0, le=5000)
+    external_cost_out_raw: int = Field(ge=0)
+    quoted_out_raw: int = Field(gt=0)
+    required_tail_buffer_bps: int = Field(ge=0, le=5000)
+    user_slippage_cap_bps: int = Field(ge=0, le=5000)
     built_min_out_raw: Optional[int] = Field(default=None, ge=0)
-    simulated_user_out_raw: Optional[int] = Field(default=994_200, ge=0)
-    quote_slot: int = Field(default=480036557, ge=0)
-    sim_slot: int = Field(default=480036558, ge=0)
-    now_slot: int = Field(default=480036559, ge=0)
+    simulated_user_out_raw: Optional[int] = Field(ge=0)
+    quote_slot: int = Field(ge=0)
+    sim_slot: int = Field(ge=0)
+    now_slot: int = Field(ge=0)
     ttl_slots: int = Field(default=4, ge=1, le=150)
-    now_block_height: int = Field(default=442100120, ge=0)
-    last_valid_block_height: int = Field(default=442100250, ge=0)
+    now_block_height: int = Field(ge=0)
+    last_valid_block_height: int = Field(ge=0)
     margin_blocks: int = Field(default=15, ge=1, le=300)
-    sim_ok: bool = True
-    instruction_policy_ok: bool = True
-    same_message: bool = True
-    quote_state_slot_verified: bool = True
+    sim_ok: bool
+    instruction_policy_ok: bool
+    same_message: bool
+    quote_state_slot_verified: bool
+
+    @model_validator(mode="before")
+    @classmethod
+    def expand_demonstration(cls, data):
+        if not isinstance(data, dict):
+            return data
+        name = data.get("preset_scenario")
+        if name == "nvdax_budget_scenario":
+            values = PRESET_OVERRIDES["nvdax_1000_veto_insufficient_buffer"].copy()
+            for key in ("quoted_out_raw", "required_tail_buffer_bps", "max_all_in_loss_bps"):
+                if key in data:
+                    values[key] = data[key]
+            return {**values, "preset_scenario": name}
+        if isinstance(name, str) and name in PRESET_OVERRIDES:
+            return {**PRESET_OVERRIDES[name], "preset_scenario": name}
+        if data.get("built_min_out_raw") is None:
+            raise ValueError("Custom evaluation requires a decoded built_min_out_raw")
+        return data
 
 
 class ExecutionGuardReceiptResponse(BaseModel):
@@ -434,7 +455,7 @@ class RwaSizeExecutionPoint(BaseModel):
     sell_impact_plus_fee_bps: float
     sale_vs_reference_bps: float
     within_loss_budget: bool
-    presign_action: Literal["ALLOW_BUILD_CANDIDATE", "VETO_EXCEEDS_LOSS_BUDGET"]
+    presign_action: Literal["SCENARIO_WITHIN_BUDGET", "VETO_EXCEEDS_LOSS_BUDGET"]
 
 
 class RwaAssetProfile(BaseModel):
@@ -487,7 +508,7 @@ class RwaSessionSizeResponse(BaseModel):
     live_nav_premium_bps: Optional[float]
     displayed_divergence_bps: float
     execution_classification: Literal[
-        "Executable against live reference",
+        "Modeled session scenario",
         "Non-executable basis (reference closed or primary redemption gated)",
         "Blocked: CorporateActionPending",
     ]

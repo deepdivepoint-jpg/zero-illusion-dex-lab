@@ -14,118 +14,11 @@ from app.kernel import PreSignReceipt, evaluate_receipt, hard_min
 from app.models import ExecutionGuardReceiptResponse, ExecutionGuardRequest
 
 
-PRESET_OVERRIDES: dict[str, dict] = {
-    "nvdax_1000_veto_insufficient_buffer": {
-        "pair_label": "NVDAx / USDC (1,000 USDC Clip)",
-        "input_mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-        "output_mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
-        "amount_in_raw": 1_000_000_000,
-        "benchmark_out_raw": 1_000_000,
-        "max_all_in_loss_bps": 100,
-        "external_cost_out_raw": 1_000,
-        "quoted_out_raw": 995_000,
-        "required_tail_buffer_bps": 55,
-        "user_slippage_cap_bps": 75,
-        "built_min_out_raw": None,
-        "simulated_user_out_raw": 994_200,
-        "quote_slot": 480036557,
-        "sim_slot": 480036558,
-        "now_slot": 480036559,
-        "ttl_slots": 4,
-        "now_block_height": 442100120,
-        "last_valid_block_height": 442100250,
-        "margin_blocks": 15,
-        "sim_ok": True,
-        "instruction_policy_ok": True,
-        "same_message": True,
-        "quote_state_slot_verified": True,
-    },
-    "nvdax_250_pass_regular": {
-        "pair_label": "NVDAx / USDC (250 USDC Regular Session)",
-        "input_mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-        "output_mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
-        "amount_in_raw": 250_000_000,
-        "benchmark_out_raw": 1_000_000,
-        "max_all_in_loss_bps": 100,
-        "external_cost_out_raw": 1_000,
-        "quoted_out_raw": 996_500,
-        "required_tail_buffer_bps": 25,
-        "user_slippage_cap_bps": 50,
-        "built_min_out_raw": None,
-        "simulated_user_out_raw": 995_800,
-        "quote_slot": 480036557,
-        "sim_slot": 480036558,
-        "now_slot": 480036559,
-        "ttl_slots": 4,
-        "now_block_height": 442100120,
-        "last_valid_block_height": 442100250,
-        "margin_blocks": 15,
-        "sim_ok": True,
-        "instruction_policy_ok": True,
-        "same_message": True,
-        "quote_state_slot_verified": True,
-    },
-    "nvdax_stale_slot_veto": {
-        "pair_label": "NVDAx / USDC (Stale Quote TTL Expired)",
-        "input_mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-        "output_mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
-        "amount_in_raw": 250_000_000,
-        "benchmark_out_raw": 1_000_000,
-        "max_all_in_loss_bps": 100,
-        "external_cost_out_raw": 1_000,
-        "quoted_out_raw": 996_500,
-        "required_tail_buffer_bps": 25,
-        "user_slippage_cap_bps": 50,
-        "built_min_out_raw": None,
-        "simulated_user_out_raw": 995_800,
-        "quote_slot": 480036550,
-        "sim_slot": 480036558,
-        "now_slot": 480036562,
-        "ttl_slots": 4,
-        "now_block_height": 442100120,
-        "last_valid_block_height": 442100250,
-        "margin_blocks": 15,
-        "sim_ok": True,
-        "instruction_policy_ok": True,
-        "same_message": True,
-        "quote_state_slot_verified": True,
-    },
-    "nvdax_unverified_quote_slot_veto": {
-        "pair_label": "NVDAx / USDC (Unverified Upstream Quote Slot)",
-        "input_mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-        "output_mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
-        "amount_in_raw": 250_000_000,
-        "benchmark_out_raw": 1_000_000,
-        "max_all_in_loss_bps": 100,
-        "external_cost_out_raw": 1_000,
-        "quoted_out_raw": 996_500,
-        "required_tail_buffer_bps": 25,
-        "user_slippage_cap_bps": 50,
-        "built_min_out_raw": None,
-        "simulated_user_out_raw": 995_800,
-        "quote_slot": 480036557,
-        "sim_slot": 480036558,
-        "now_slot": 480036559,
-        "ttl_slots": 4,
-        "now_block_height": 442100120,
-        "last_valid_block_height": 442100250,
-        "margin_blocks": 15,
-        "sim_ok": True,
-        "instruction_policy_ok": True,
-        "same_message": True,
-        "quote_state_slot_verified": False,
-    },
-}
-
-
 class PreSignExecutionGuard:
     """Deterministic read-only pre-sign execution controller."""
 
     def evaluate(self, req: ExecutionGuardRequest) -> ExecutionGuardReceiptResponse:
-        if req.preset_scenario and req.preset_scenario in PRESET_OVERRIDES:
-            eff = ExecutionGuardRequest(**PRESET_OVERRIDES[req.preset_scenario])
-        else:
-            eff = req
+        eff = req
 
         t_floor = hard_min(
             eff.benchmark_out_raw,
@@ -149,7 +42,7 @@ class PreSignExecutionGuard:
 
         if eff.built_min_out_raw is not None:
             built_min = eff.built_min_out_raw
-            alloc_bps = allowed_cap_bps if buffer_sufficient else None
+            alloc_bps = (max(0, j_quote - built_min) * 10_000 + j_quote - 1) // j_quote
         elif not buffer_sufficient:
             # Never widen tolerance beyond hard_min; fail closed before building permissive payload.
             alloc_bps = None
@@ -158,7 +51,7 @@ class PreSignExecutionGuard:
             alloc_bps = eff.required_tail_buffer_bps
             built_min = max(
                 t_floor,
-                (j_quote * (10_000 - alloc_bps)) // 10_000,
+                (j_quote * (10_000 - alloc_bps) + 9_999) // 10_000,
             )
 
         receipt = PreSignReceipt(
@@ -181,11 +74,15 @@ class PreSignExecutionGuard:
         if not buffer_sufficient and "INSUFFICIENT_SLIPPAGE_BUFFER_FOR_TAIL_RISK" not in failed_reasons:
             failed_reasons.insert(0, "INSUFFICIENT_SLIPPAGE_BUFFER_FOR_TAIL_RISK")
 
-        overall_ok = kernel_ok and buffer_sufficient
+        cap_ok = built_min * 10_000 >= j_quote * (10_000 - eff.user_slippage_cap_bps)
+        if not cap_ok:
+            failed_reasons.append("BUILT_MIN_EXCEEDS_USER_SLIPPAGE_CAP")
+        overall_ok = kernel_ok and buffer_sufficient and cap_ok
 
         checks = {
             "quote_above_hard_min": j_quote >= t_floor,
             "tail_buffer_within_budget": buffer_sufficient,
+            "built_min_within_user_cap": cap_ok,
             "built_min_ge_hard_min": built_min >= t_floor,
             "simulated_out_ge_built_min": eff.simulated_user_out_raw is not None
             and eff.simulated_user_out_raw >= built_min,

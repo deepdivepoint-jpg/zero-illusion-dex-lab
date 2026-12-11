@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zero-illusion-dex-lab"
-version = "0.3.0"
+version = "0.3.1"
 description = "1-lamport Solana v1 ledger receipts, RWA session-size execution curves, pre-sign hard-floor veto guard, and 16-coalition Shapley stress replay"
 readme = "README.md"
 requires-python = ">=3.11"

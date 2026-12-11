@@ -141,11 +141,14 @@ class WalletExecutionAutopsy:
                 parsed_rpc = None
 
         # 2. Direct `wallet -> signature -> pool` join order when pool_address is omitted
+        wallet_matches = []
         discovered_pool_addr: Optional[str] = req.pool_address
-        if not discovered_pool_addr and req.wallet_address:
+        if req.wallet_address:
             w_trades, w_provs = self.cg.get_wallet_trades(
                 req.wallet_address.strip(), prefer_live=req.prefer_live_api
             )
+            if discovered_pool_addr:
+                w_trades = [t for t in w_trades if t.get("pool_address") == discovered_pool_addr]
             if req.tx_signature:
                 w_trades = [
                     t for t in w_trades if t.get("tx_hash") == req.tx_signature.strip()
@@ -159,6 +162,7 @@ class WalletExecutionAutopsy:
                         counts[pa] = counts.get(pa, 0) + 1
                 if counts:
                     discovered_pool_addr = max(counts, key=lambda k: counts[k])
+                    wallet_matches = [t for t in w_trades if t.get("pool_address") == discovered_pool_addr]
                     join_mode = "wallet_direct_join"
                     provenances.extend(w_provs)
 
@@ -192,13 +196,33 @@ class WalletExecutionAutopsy:
             raise ValueError("Pool mismatch")
         provenances.append(pool.provenance)
 
-        trades_raw, trades_prov = self.cg.get_pool_trades(
-            pool.pool_address, prefer_live=req.prefer_live_api
-        )
+        wallet_times = [ts for row in wallet_matches
+                        if (ts := _parse_iso_unix(row.get("block_timestamp"))) > 0]
+        if wallet_times:
+            trades_raw, tape_provenances = self.cg.get_pool_trades_range(
+                pool.pool_address, min(wallet_times) - req.assumed_signal_lead_sec - 1,
+                max(wallet_times), prefer_live=req.prefer_live_api,
+            )
+            # Preserve fills discovered at the wallet endpoint outside the returned tape pages.
+            def fill_key(row):
+                return tuple(row.get(field) for field in (
+                    "tx_hash", "tx_from_address", "kind", "from_token_amount", "to_token_amount",
+                ))
+
+            seen_fills = {fill_key(row) for row in trades_raw}
+            for row in wallet_matches:
+                key = fill_key(row)
+                if key not in seen_fills:
+                    trades_raw.append(row)
+                    seen_fills.add(key)
+            trades_raw.sort(key=lambda row: _parse_iso_unix(row.get("block_timestamp")), reverse=True)
+        else:
+            trades_raw, prov = self.cg.get_pool_trades(pool.pool_address, prefer_live=req.prefer_live_api)
+            tape_provenances = [prov]
         ohlcv, ohlcv_prov = self.cg.get_pool_ohlcv(
             pool.pool_address, prefer_live=req.prefer_live_api
         )
-        provenances.extend([trades_prov, ohlcv_prov])
+        provenances.extend([*tape_provenances, ohlcv_prov])
 
         # Normalize pool trades chronologically (tape order within slot preserved)
         norm_trades: list[dict[str, Any]] = []
@@ -651,11 +675,11 @@ class RwaSessionSizeAnalyzer:
         elif kind == "treasury_accrual":
             corp_status = "Synced"
             basis_label = "issuer_accrual_basis"
-            live_nav_bps = raw_div_bps
+            live_nav_bps = None
             exec_class = (
                 "Non-executable basis (reference closed or primary redemption gated)"
                 if is_closed
-                else "Executable against live reference"
+                else "Modeled session scenario"
             )
         elif is_closed:
             # Underlying equity/ETF/bullion OTC closed -> NEVER call divergence a Live NAV Premium!
@@ -676,8 +700,8 @@ class RwaSessionSizeAnalyzer:
                     else "share_price_basis"
                 )
             )
-            live_nav_bps = raw_div_bps
-            exec_class = "Executable against live reference"
+            live_nav_bps = None
+            exec_class = "Modeled session scenario"
 
         reg_depth = float(spec["one_sided_quote_depth_usd"])
         eff_retention = (
@@ -733,7 +757,7 @@ class RwaSessionSizeAnalyzer:
                     sell_impact_plus_fee_bps=round(sell_cost_bps, 2),
                     sale_vs_reference_bps=round(vs_ref_bps, 2),
                     within_loss_budget=ok_budget,
-                    presign_action="ALLOW_BUILD_CANDIDATE"
+                    presign_action="SCENARIO_WITHIN_BUDGET"
                     if ok_budget
                     else "VETO_EXCEEDS_LOSS_BUDGET",
                 )
@@ -765,7 +789,7 @@ class RwaSessionSizeAnalyzer:
             displayed_divergence_bps=raw_div_bps,
             execution_classification=exec_class,
             weekend_liquidity_warning=weekend_warn,
-            depth_source_note=str(spec["depth_note"]),
+            depth_source_note="Scenario inputs for prices, fees and effective depth. " + str(spec["depth_note"]),
             highlight_order_usd=round(req.highlight_order_usd, 2),
             highlight_regular_sale_proceeds_usd=round(reg_hi_proceeds, 2),
             highlight_selected_session_sale_proceeds_usd=round(sel_hi_proceeds, 2),

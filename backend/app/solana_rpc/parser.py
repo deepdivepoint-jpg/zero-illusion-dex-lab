@@ -162,6 +162,8 @@ class ParsedRpcSwap:
                 f"FailedOnChain: fill=None, fee={self.fee_lamports} lamports, "
                 f"nativeResidual={self.native_residual_lamports}. Preserved as fee drag; never counted as a swap fill."
             )
+        elif self.native_residual_lamports != 0:
+            verdict = f"Unreconciled: native residual {self.native_residual_lamports} lamports."
         elif self.intermediate_rehops:
             rehop_desc = ", ".join(
                 f"{r.mint[:6]}.. ({r.single_hop_raw_amount} raw x{r.hop_transfer_count} hops, ownerNet={r.owner_net_raw_delta})"
@@ -420,7 +422,7 @@ class SolanaRpcInspector:
         sum_deltas = sum(b - a for a, b in zip(pre_bals, post_bals))
         res_lamports = cash_residual(pre_bals, post_bals, fee_lamports, 0)
         if res_lamports is None:
-            res_lamports = 0
+            raise ValueError("Incomplete native balance evidence for reconciliation")
 
         # Exact integer SPL token deltas owned by signer_wallet
         pre_map: dict[str, tuple[int, int]] = {}

@@ -1,4 +1,4 @@
-"""Unit & integration test suite for ZeroIllusion DEX Lab v0.3.0 backend & reference kernel."""
+"""Unit & integration test suite for ZeroIllusion DEX Lab v0.3.1 backend & reference kernel."""
 
 from __future__ import annotations
 
@@ -630,7 +630,8 @@ def test_rwa_session_size_clocks_nav_hiding_and_multiplier_guard() -> None:
         "/api/v1/rwa/session-size",
         json={"symbol": "NVDAx", "session": "weekend_closed", "highlight_order_usd": 1000.0},
     ).json()
-    assert reg["live_nav_premium_bps"] is not None
+    assert reg["live_nav_premium_bps"] is None
+    assert reg["execution_classification"] == "Modeled session scenario"
     assert reg["basis_label"] == "share_price_basis"
     assert wknd["live_nav_premium_bps"] is None
     assert wknd["basis_label"] == "last_close_divergence"
@@ -854,3 +855,86 @@ def test_asof_replay_ignores_snapshot_and_future_depth(tmp_path):
         (r["entry_ts"], r["pnl_usd"]) for r in after
     ]
     assert before[0]["entry_ts"] == 103
+
+
+def test_custom_guard_requires_evidence_and_enforces_decoded_cap():
+    from app.execution_guard.presets import PRESET_OVERRIDES
+
+    client = TestClient(app)
+    custom = dict(PRESET_OVERRIDES["nvdax_250_pass_regular"], built_min_out_raw=995000)
+    for field in ("quote_slot", "now_block_height", "simulated_user_out_raw", "same_message", "sim_ok",
+                  "instruction_policy_ok", "quote_state_slot_verified", "built_min_out_raw"):
+        partial = custom.copy()
+        del partial[field]
+        assert client.post("/api/v1/guard/evaluate", json=partial).status_code == 422
+    custom.update(user_slippage_cap_bps=25, built_min_out_raw=994009)
+    ok = client.post("/api/v1/guard/evaluate", json=custom).json()
+    assert ok["pass_all_checks"] and ok["allocated_slippage_bps"] == 25
+    custom["built_min_out_raw"] -= 1
+    denied = client.post("/api/v1/guard/evaluate", json=custom).json()
+    assert not denied["pass_all_checks"] and denied["allocated_slippage_bps"] == 26
+    assert "BUILT_MIN_EXCEEDS_USER_SLIPPAGE_CAP" in denied["failed_reasons"]
+
+
+def test_incomplete_balance_arrays_cannot_reconcile():
+    from app.main import rpc_inspector
+
+    raw, prov = rpc_inspector._lookup_snapshot_tx(SIG_SUCCESS_V1)
+    for missing in ([], raw["meta"]["postBalances"][:-1]):
+        partial = {**raw, "meta": {**raw["meta"], "postBalances": missing}}
+        with pytest.raises(ValueError, match="balance evidence"):
+            SolanaRpcInspector.parse_raw_transaction(SIG_SUCCESS_V1, partial, prov)
+
+
+def test_simultaneous_bootstrap_entries_share_the_same_capital():
+    from app.backtester.engine import _fund_sample_path, _signal_buckets
+
+    rows = [dict(pool=SimpleNamespace(pool_address=name), signal_ts=0, exit_ts=2,
+                 stake=100, proceeds=90, pnl_usd=-10) for name in ("a", "b")]
+    buckets = _signal_buckets(rows)
+    assert len(_fund_sample_path(buckets, [0, 0], 100)) == 1
+    assert len(_fund_sample_path(buckets, [0, 0], 200)) == 2
+
+
+def test_recapture_preserves_archived_evidence_and_rejects_invalid_output(tmp_path):
+    import runpy
+    from app.integrity import load_verified
+    from app.main import cg_client
+
+    publish = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/capture_verified_snapshots.py"))["publish_capture"]
+    archive = cg_client.load_verified_snapshot()
+    master = {k: v for k, v in archive.items() if k not in (
+        "bundle_sha256_16", "mainnet_v1_rpc_envelopes", "rwa_verified_usdc_pools")}
+    dest = tmp_path / "release.json"
+    publish(master.copy(), archive, dest)
+    verified = load_verified(dest)
+    assert verified["mainnet_v1_rpc_envelopes"] == archive["mainnet_v1_rpc_envelopes"]
+    assert verified["rwa_verified_usdc_pools"] == archive["rwa_verified_usdc_pools"]
+    before = dest.read_bytes()
+    sample = dict(master["sample_solana_rpc_tx"])
+    sample["provenance"] = {k: v for k, v in sample["provenance"].items() if k != "endpoint_path"}
+    with pytest.raises(ValueError):
+        publish(dict(master, sample_solana_rpc_tx=sample), archive, dest)
+    assert dest.read_bytes() == before
+
+
+def test_wallet_discovery_uses_historical_tape(tmp_path, monkeypatch):
+    snapshot = _build_fixture_snapshot(tmp_path)
+    cg = CoinGeckoOnchainClient(pro_api_key="", demo_api_key="", snapshot_path=snapshot,
+                                cache_db_path=tmp_path / "cache.db")
+    wallet = "VICTIM_TRADER_WALLET"
+    hits, _ = cg.get_wallet_trades(wallet)
+    address = hits[0]["pool_address"]
+    rows, prov = cg.get_pool_trades(address)
+    windows = []
+    def historical(pool, start, end, prefer_live):
+        windows.append((pool, start, end))
+        # A different fill in the same transaction must not hide the discovered wallet fill.
+        return [{**row, "tx_from_address": "OTHER_WALLET"}
+                if row.get("tx_hash") == "sig_victim_swap" else row for row in rows], [prov]
+    monkeypatch.setattr(cg, "get_pool_trades_range", historical)
+    monkeypatch.setattr(cg, "get_pool_trades", lambda *a, **kw: ([], prov))
+    res = WalletExecutionAutopsy(cg, SolanaRpcInspector(snapshot_path=snapshot)).analyze(
+        AutopsyRequest(wallet_address=wallet, tx_signature="sig_victim_swap"))
+    assert res.matched_count == 1 and res.join_mode == "wallet_direct_join"
+    assert windows[0][0] == address and windows[0][1] < windows[0][2]

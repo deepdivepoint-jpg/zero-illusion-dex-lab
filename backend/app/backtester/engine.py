@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
+from itertools import groupby
 import heapq
 import math
 
@@ -216,36 +217,46 @@ def fund(rows, capital):
     return settled, skipped
 
 
-def _stationary_ruin_breaches(
-    time_buckets: list[tuple[float, float]],
-    capital: float,
-    expected_block_len: float,
-    n_paths: int = 100,
-    base_seed: int = 42,
-) -> int:
-    """Block-resample common time buckets across all pools using SplitMix64 stationary bootstrap."""
-    m = len(time_buckets)
-    if m == 0:
-        return 0
-    ruin_barrier = 0.35 * capital
-    eff_l = max(1.0, float(expected_block_len))
+def _signal_buckets(candidates):
+    grouped = {}
+    for row in candidates:
+        grouped.setdefault(row["signal_ts"], []).append(row)
+    times = sorted(grouped)
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    wrap_gap = sorted(gaps)[len(gaps) // 2] if gaps else 1
+    return [(grouped[ts], gap) for ts, gap in zip(times, [*gaps, wrap_gap])]
+
+
+def _fund_sample_path(buckets, indices, capital):
+    # Move each signal group together, preserving holding periods and inter-signal spacing.
+    signals = []
+    clock = 0
+    for idx in indices:
+        rows, gap = buckets[idx]
+        for row in rows:
+            holding = row["exit_ts"] - row["signal_ts"]
+            signals.append(dict(row, signal_ts=clock, exit_ts=clock + holding))
+        clock += gap
+    settled, _ = fund(signals, capital)
+    return settled
+
+
+def _stationary_ruin_breaches(buckets, capital, expected_block_len, n_paths=100, base_seed=42):
     breaches = 0
-    for p_idx in range(n_paths):
-        idxs = stationary_indices(m, m, eff_l, base_seed + p_idx * 131)
-        if not idxs:
+    for path in range(n_paths):
+        indices = stationary_indices(len(buckets), len(buckets), expected_block_len, base_seed + path * 131)
+        if not indices:
             continue
-        balance = capital
-        for idx in idxs:
-            min_stake, net_delta = time_buckets[idx]
-            if balance >= min_stake:
-                balance = max(0.0, balance + net_delta)
-            if balance < ruin_barrier:
+        equity = capital
+        for _, group in groupby(_fund_sample_path(buckets, indices, capital), key=lambda row: row["exit_ts"]):
+            equity += sum(row["pnl_usd"] for row in group)
+            if equity < 0.35 * capital:
                 breaches += 1
                 break
     return breaches
 
 
-def summarize(label, rows, skipped, capital, base_block_len: float = 4.0):
+def summarize(label, rows, skipped, capital, base_block_len=4.0, *, candidates_for_bootstrap):
     pnls = [x["pnl_usd"] for x in rows]
     n = len(rows)
     trim = sorted(pnls, reverse=True)[2:]
@@ -256,12 +267,10 @@ def summarize(label, rows, skipped, capital, base_block_len: float = 4.0):
 
     equity_curve = [float(capital)]
     running = float(capital)
-    time_buckets: list[tuple[float, float]] = []
+    time_buckets = _signal_buckets(candidates_for_bootstrap)
     for ts in sorted(by_time.keys()):
         grp = by_time[ts]
         delta = sum(x["pnl_usd"] for x in grp)
-        min_stake = min(x["stake"] for x in grp)
-        time_buckets.append((min_stake, delta))
         running = max(0.0, running + delta)
         equity_curve.append(running)
 
@@ -383,6 +392,7 @@ class ZeroIllusionBacktester:
 
         # 1. Sequential 6-stage replay (backward-compatible waterfall including policy guard stage)
         stages = []
+        bootstrap_candidates = {}
         for stage in range(6):
             rows = []
             for pool, bars, sec, info in tapes:
@@ -392,6 +402,8 @@ class ZeroIllusionBacktester:
                 rows.extend(candidates(pool, bars, sec, req, stage, counts))
                 if stage == 5:
                     info.update(counts)
+            if stage in (0, 5):
+                bootstrap_candidates[stage] = rows
             stages.append(fund(rows, req.initial_capital_usd))
 
         totals = [sum(r["pnl_usd"] for r in rows) for rows, _ in stages]
@@ -512,12 +524,14 @@ class ZeroIllusionBacktester:
                 *stages[0],
                 req.initial_capital_usd,
                 req.bootstrap_block_len,
+                candidates_for_bootstrap=bootstrap_candidates[0],
             ),
             reality_metrics=summarize(
                 "Funded stress replay",
                 *stages[-1],
                 req.initial_capital_usd,
                 req.bootstrap_block_len,
+                candidates_for_bootstrap=bootstrap_candidates[5],
             ),
             illusion_decomposition=IllusionDecomposition(
                 total_illusion_gap_usd=round(diff, 4),

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import argparse
+import tempfile
 import hashlib
 import json
 import os
@@ -15,6 +17,8 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 from app.coingecko.client import load_env_key_safely  # noqa: E402
+
+from app.integrity import load_verified  # noqa: E402
 
 OUT_DIR = ROOT / "fixtures" / "verified_coingecko_snapshots"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -32,7 +36,37 @@ def fnum(val: object, default: float = 0.0) -> float:
         return default
 
 
+def publish_capture(master, archive, destination):
+    # Historical receipts and RWA identity evidence keep their original collection times.
+    for key in ("mainnet_v1_rpc_envelopes", "rwa_verified_usdc_pools"):
+        master[key] = archive[key]
+    receipts = master["mainnet_v1_rpc_envelopes"]
+    statuses = {entry["result"]["meta"]["err"] is None for entry in receipts.values()
+                if entry["result"]["version"] == 1}
+    assets = master["rwa_verified_usdc_pools"]["payload"]["pool_activity"]
+    symbols = {asset["sym"] for asset in assets if asset.get("mint") and asset.get("pool")}
+    if statuses != {True, False} or symbols != {"NVDAx", "AAPLx", "TSLAx", "SPYx", "GLDx", "USDY", "PAXG"}:
+        raise ValueError("Incomplete archived release evidence")
+    if not master.get("pools"):
+        raise ValueError("Empty trading cohort")
+    master["bundle_sha256_16"] = sha16(master)
+    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
+        pending = Path(handle.name)
+    try:
+        pending.write_text(json.dumps(master, separators=(",", ":")), encoding="utf-8")
+        load_verified(pending)
+        pending.replace(destination)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
 def main() -> int:
+    default_file = OUT_DIR / "solana_longtail_verified_cohort.json"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--archive", type=Path, default=default_file)
+    parser.add_argument("--output", type=Path, default=default_file)
+    args = parser.parse_args()
+    archive = load_verified(args.archive)
     pro_key = load_env_key_safely("CG_PRO_API_KEY")
     demo_key = load_env_key_safely("CG_DEMO_API_KEY")
     if pro_key:
@@ -229,6 +263,7 @@ def main() -> int:
                 rpc_snapshot = {
                     "provenance": {
                         "source_tier": "solana_mainnet_rpc",
+                        "endpoint_path": f"rpc:getTransaction:{sample_tx_sig}",
                         "rpc_method": "getTransaction(jsonParsed)",
                         "tx_signature": sample_tx_sig,
                         "pool_address": sample_tx_pool,
@@ -256,14 +291,8 @@ def main() -> int:
         "pools": pool_bundles,
         "sample_solana_rpc_tx": rpc_snapshot,
     }
-    master["bundle_sha256_16"] = sha16(master)
-    out_file = OUT_DIR / "solana_longtail_verified_cohort.json"
-    import tempfile
-
-    with tempfile.NamedTemporaryFile(dir=out_file.parent, delete=False) as handle:
-        pending = Path(handle.name)
-    pending.write_text(json.dumps(master, separators=(",", ":")), encoding="utf-8")
-    pending.replace(out_file)
+    out_file = args.output
+    publish_capture(master, archive, out_file)
     print(
         f"[4/4] Saved verified snapshot: {out_file} ({out_file.stat().st_size / 1024:.1f} KB, pools={len(pool_bundles)}, tier={tier})"
     )

@@ -102,7 +102,7 @@ async function runRwaSessionSize() {
   bBadge.className = "badge mono " + (res.live_nav_premium_bps === null ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/15 text-emerald-300");
 
   const navText = res.live_nav_premium_bps === null
-    ? `Hidden (Ref Closed · Last-Close ${res.displayed_divergence_bps > 0 ? "+" : ""}${res.displayed_divergence_bps} bps)`
+    ? `Unavailable · Scenario spread ( ${res.displayed_divergence_bps > 0 ? "+" : ""}${res.displayed_divergence_bps} bps)`
     : `${res.live_nav_premium_bps > 0 ? "+" : ""}${res.live_nav_premium_bps} bps`;
 
   document.getElementById("rwaSummaryBox").innerHTML = `
@@ -134,13 +134,10 @@ async function runGuard(presetName) {
   const body = presetName
     ? { preset_scenario: presetName }
     : {
-        benchmark_out_raw: 1000000,
-        max_all_in_loss_bps: Number(document.getElementById("gdLossBps").value || 100),
-        external_cost_out_raw: 1000,
-        quoted_out_raw: Number(document.getElementById("gdQuoteRaw").value || 995000),
-        required_tail_buffer_bps: Number(document.getElementById("gdNeedBps").value || 55),
-        user_slippage_cap_bps: 75,
-        simulated_user_out_raw: Math.max(0, Number(document.getElementById("gdQuoteRaw").value || 995000) - 800),
+        preset_scenario: "nvdax_budget_scenario",
+        max_all_in_loss_bps: Number(document.getElementById("gdLossBps").value),
+        quoted_out_raw: Number(document.getElementById("gdQuoteRaw").value),
+        required_tail_buffer_bps: Number(document.getElementById("gdNeedBps").value),
       };
   const res = await apiPost("/api/v1/guard/evaluate", body);
   if (presetName) {

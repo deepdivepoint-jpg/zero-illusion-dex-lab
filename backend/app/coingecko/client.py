@@ -553,9 +553,9 @@ class CoinGeckoOnchainClient:
             provs: list[DataProvenance] = []
             cursor: Optional[str] = None
             for _ in range(max(1, max_pages)):
-                q = f"/networks/solana/pools/{pool_address}/trades/range?from_timestamp={int(from_ts)}&to_timestamp={int(to_ts)}&per_page=300&include_anomalous=true"
+                q = f"/networks/solana/pools/{pool_address}/trades/range?from={int(from_ts)}&to={int(to_ts)}&per_page=300&include_anomalous=true"
                 if cursor:
-                    q += f"&cursor={quote(cursor)}"
+                    q += f"&cursor={quote(cursor, safe='')}"
                 payload, prov = self.request_json(q, prefer_live=True)
                 provs.append(prov)
                 for item in payload.get("data", []):
