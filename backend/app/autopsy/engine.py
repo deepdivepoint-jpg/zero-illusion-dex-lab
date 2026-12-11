@@ -1,8 +1,8 @@
 """Wallet Swap Execution & Same-Slot MEV Autopsy + Cross-Asset Capacity Sizer."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import math
 from typing import Any, Optional
 
 from app.coingecko.client import CoinGeckoOnchainClient
@@ -14,7 +14,6 @@ from app.models import (
     CapacityRequest,
     DataProvenance,
     PoolCapacityCurve,
-    PoolSummary,
     SwapAutopsyItem,
 )
 from app.solana_rpc.parser import SolanaRpcInspector
@@ -39,7 +38,9 @@ def _parse_iso_unix(ts_str: Optional[str]) -> int:
 class WalletExecutionAutopsy:
     """Decomposes hidden Solana DEX swap execution losses into CPMM Depth, Latency Drift, and Same-Slot MEV."""
 
-    def __init__(self, cg_client: CoinGeckoOnchainClient, rpc_inspector: SolanaRpcInspector) -> None:
+    def __init__(
+        self, cg_client: CoinGeckoOnchainClient, rpc_inspector: SolanaRpcInspector
+    ) -> None:
         self.cg = cg_client
         self.rpc = rpc_inspector
 
@@ -48,7 +49,9 @@ class WalletExecutionAutopsy:
 
         # Pick target pool (explicit or most active pool from cohort)
         if req.pool_address:
-            pool = self.cg.get_pool_summary(req.pool_address, prefer_live=req.prefer_live_api)
+            pool = self.cg.get_pool_summary(
+                req.pool_address, prefer_live=req.prefer_live_api
+            )
         else:
             cohort = self.cg.get_cohort_pools(prefer_live=req.prefer_live_api)
             if not cohort:
@@ -56,14 +59,20 @@ class WalletExecutionAutopsy:
             pool = max(cohort, key=lambda p: p.volume_h24_usd)
         provenances.append(pool.provenance)
 
-        trades_raw, trades_prov = self.cg.get_pool_trades(pool.pool_address, prefer_live=req.prefer_live_api)
-        ohlcv, ohlcv_prov = self.cg.get_pool_ohlcv(pool.pool_address, prefer_live=req.prefer_live_api)
+        trades_raw, trades_prov = self.cg.get_pool_trades(
+            pool.pool_address, prefer_live=req.prefer_live_api
+        )
+        ohlcv, ohlcv_prov = self.cg.get_pool_ohlcv(
+            pool.pool_address, prefer_live=req.prefer_live_api
+        )
         provenances.extend([trades_prov, ohlcv_prov])
 
         # Optional 1-lamport Solana RPC verification for specific tx_signature
         rpc_fee_by_sig: dict[str, int] = {}
         if req.tx_signature:
-            parsed = self.rpc.get_parsed_transaction(req.tx_signature, prefer_live=req.prefer_live_api)
+            parsed = self.rpc.get_parsed_transaction(
+                req.tx_signature, prefer_live=req.prefer_live_api
+            )
             if parsed is not None:
                 rpc_fee_by_sig[req.tx_signature] = parsed.fee_lamports
                 provenances.append(parsed.provenance)
@@ -73,7 +82,12 @@ class WalletExecutionAutopsy:
         # CoinGecko /trades returns newest first; reverse so earlier intra-slot trades come first!
         for idx, tr in enumerate(reversed(trades_raw)):
             kind = "buy" if str(tr.get("kind", "buy")).lower() == "buy" else "sell"
-            fill_px = _fnum(tr.get("price_to_in_usd") if kind == "buy" else tr.get("price_from_in_usd"), 0.0)
+            fill_px = _fnum(
+                tr.get("price_to_in_usd")
+                if kind == "buy"
+                else tr.get("price_from_in_usd"),
+                0.0,
+            )
             if fill_px <= 0 or not tr.get("tx_hash") or not tr.get("tx_from_address"):
                 continue
             vol_usd = _fnum(tr.get("volume_in_usd"), 0.0)
@@ -88,7 +102,8 @@ class WalletExecutionAutopsy:
                     "tx_hash": str(tr.get("tx_hash") or f"slot_{slot}_{idx}"),
                     "wallet": str(tr.get("tx_from_address") or "unknown_wallet"),
                     "slot": slot,
-                    "ts_str": ts_str or datetime.fromtimestamp(ts_unix, tz=timezone.utc).isoformat(),
+                    "ts_str": ts_str
+                    or datetime.fromtimestamp(ts_unix, tz=timezone.utc).isoformat(),
                     "ts_unix": ts_unix,
                     "side": kind,
                     "vol_usd": vol_usd,
@@ -102,13 +117,18 @@ class WalletExecutionAutopsy:
             by_slot.setdefault(nt["slot"], []).append(nt)
 
         # Filter target swaps
-        candidates = [t for t in norm_trades
-                      if (req.tx_signature is None or t["tx_hash"] == req.tx_signature)
-                      and (req.wallet_address is None or t["wallet"] == req.wallet_address)]
+        candidates = [
+            t
+            for t in norm_trades
+            if (req.tx_signature is None or t["tx_hash"] == req.tx_signature)
+            and (req.wallet_address is None or t["wallet"] == req.wallet_address)
+        ]
         times = [t["ts_str"] for t in norm_trades if t["ts_unix"]]
         # Take most meaningful recent swaps
-        selected = sorted(candidates, key=lambda x: (x["ts_unix"], x["tape_idx"]), reverse=True)[: req.max_swaps]
-        quote_reserve_usd = max(pool.reserve_in_usd * 0.5, 250.0)
+        selected = sorted(
+            candidates, key=lambda x: (x["ts_unix"], x["tape_idx"]), reverse=True
+        )[: req.max_swaps]
+        quote_reserve_usd = pool.reserve_in_usd * 0.5
 
         items: list[SwapAutopsyItem] = []
         for idx_t, target in enumerate(selected):
@@ -118,34 +138,66 @@ class WalletExecutionAutopsy:
             vol_usd = max(target["vol_usd"], 0.01)
 
             # 1. Pre-signal reference price (from prior trade >= assumed_signal_lead_sec earlier or candle open)
-            ref_pre_px = self._lookup_reference_price(norm_trades, ohlcv, t_pos, target["ts_unix"] - req.assumed_signal_lead_sec, 0.0)
+            ref_pre_px = self._lookup_reference_price(
+                norm_trades,
+                ohlcv,
+                t_pos,
+                target["ts_unix"] - req.assumed_signal_lead_sec,
+                0.0,
+            )
             if not ref_pre_px:
                 continue
             # 2. Pre-slot price (last trade strictly before this slot)
-            pre_slot_px = self._lookup_pre_slot_price(norm_trades, t_pos, target["slot"], ref_pre_px)
+            pre_slot_px = self._lookup_pre_slot_price(
+                norm_trades, t_pos, target["slot"], ref_pre_px
+            )
 
             # Adverse total execution cost vs pre-signal reference (positive = adverse slippage paid by trader)
             if side == "buy":
-                total_cost_frac = max(0.0, (fill_px - ref_pre_px) / max(ref_pre_px, 1e-12))
-                latency_frac = max(0.0, (pre_slot_px - ref_pre_px) / max(ref_pre_px, 1e-12))
+                total_cost_frac = max(
+                    0.0, (fill_px - ref_pre_px) / max(ref_pre_px, 1e-12)
+                )
+                latency_frac = max(
+                    0.0, (pre_slot_px - ref_pre_px) / max(ref_pre_px, 1e-12)
+                )
             else:
-                total_cost_frac = max(0.0, (ref_pre_px - fill_px) / max(ref_pre_px, 1e-12))
-                latency_frac = max(0.0, (ref_pre_px - pre_slot_px) / max(ref_pre_px, 1e-12))
+                total_cost_frac = max(
+                    0.0, (ref_pre_px - fill_px) / max(ref_pre_px, 1e-12)
+                )
+                latency_frac = max(
+                    0.0, (ref_pre_px - pre_slot_px) / max(ref_pre_px, 1e-12)
+                )
 
             latency_frac = min(latency_frac, total_cost_frac)
             pure_depth_frac = min(
                 max(0.0, total_cost_frac - latency_frac),
-                vol_usd / (quote_reserve_usd + vol_usd),
+                (
+                    vol_usd / quote_reserve_usd
+                    if side == "buy"
+                    else vol_usd / (quote_reserve_usd + vol_usd)
+                )
+                if quote_reserve_usd > 0
+                else 0,
             )
-            residual_mev_frac = max(0.0, total_cost_frac - latency_frac - pure_depth_frac)
+            residual_mev_frac = max(
+                0.0, total_cost_frac - latency_frac - pure_depth_frac
+            )
 
             # Inspect same-slot ordering for front-run / classic sandwich pattern
             slot_peers = by_slot.get(target["slot"], [])
             earlier_same_dir = [
-                p for p in slot_peers if p["tape_idx"] < t_pos and p["side"] == side and p["wallet"] != target["wallet"]
+                p
+                for p in slot_peers
+                if p["tape_idx"] < t_pos
+                and p["side"] == side
+                and p["wallet"] != target["wallet"]
             ]
             later_opp_dir = [
-                p for p in slot_peers if p["tape_idx"] > t_pos and p["side"] != side and p["wallet"] != target["wallet"]
+                p
+                for p in slot_peers
+                if p["tape_idx"] > t_pos
+                and p["side"] != side
+                and p["wallet"] != target["wallet"]
             ]
             # Check if any single attacker wallet sits on BOTH sides in the same slot (classic sandwich)
             earlier_wallets = {p["wallet"] for p in earlier_same_dir}
@@ -190,16 +242,31 @@ class WalletExecutionAutopsy:
         w_avg_bps = (tot_cost / max(tot_vol, 1e-6)) * 10_000.0
 
         if not candidates:
-            verdict, rec = "NO_MATCH", "No matching swaps on this pool tape. Check the pool, identifiers and coverage."
+            verdict, rec = (
+                "NO_MATCH",
+                "No matching swaps on this pool tape. Check the pool, identifiers and coverage.",
+            )
         elif not items:
-            verdict, rec = "INSUFFICIENT_DATA", "No pre-signal reference. Execution quality is unknown."
+            verdict, rec = (
+                "INSUFFICIENT_DATA",
+                "No pre-signal reference. Execution quality is unknown.",
+            )
         elif mev_hits:
-            verdict, rec = "REVIEW_SLOT_PATTERN", "Tape order suggests a pattern. Check block order and flows before attributing any cost."
+            verdict, rec = (
+                "REVIEW_SLOT_PATTERN",
+                "Tape order suggests a pattern. Check block order and flows before attributing any cost.",
+            )
         else:
-            verdict, rec = "NO_PATTERN_OBSERVED", "No pattern in priced rows. Residual cost is unexplained."
+            verdict, rec = (
+                "NO_PATTERN_OBSERVED",
+                "No pattern in priced rows. Residual cost is unexplained.",
+            )
         return AutopsySummaryResponse(
-            pool_address=pool.pool_address, tape_start=min(times,default=None), tape_end=max(times,default=None),
-            matched_count=len(candidates), unpriced_count=len(selected)-len(items),
+            pool_address=pool.pool_address,
+            tape_start=min(times, default=None),
+            tape_end=max(times, default=None),
+            matched_count=len(candidates),
+            unpriced_count=len(selected) - len(items),
             analyzed_swaps_count=len(items),
             total_volume_usd=round(tot_vol, 2),
             total_hidden_cost_usd=round(tot_cost, 4),
@@ -246,7 +313,9 @@ class WalletExecutionAutopsy:
 class CrossAssetCapacitySizer:
     """Computes round-trip slippage vs gross edge across Solana long-tail meme pools & tokenized RWA pools."""
 
-    def __init__(self, cg_client: CoinGeckoOnchainClient, rpc_inspector: SolanaRpcInspector) -> None:
+    def __init__(
+        self, cg_client: CoinGeckoOnchainClient, rpc_inspector: SolanaRpcInspector
+    ) -> None:
         self.cg = cg_client
         self.rpc = rpc_inspector
 
@@ -257,7 +326,9 @@ class CrossAssetCapacitySizer:
             pools = [p for p in cohort if p.pool_address in wanted]
             for addr in req.pool_addresses:
                 if not any(p.pool_address == addr for p in pools):
-                    pools.append(self.cg.get_pool_summary(addr, prefer_live=req.prefer_live_api))
+                    pools.append(
+                        self.cg.get_pool_summary(addr, prefer_live=req.prefer_live_api)
+                    )
         else:
             # Always include RWA/reference + established + active & dead long-tail meme pools
             rwas = [p for p in cohort if p.asset_class != "long_tail_meme"]
@@ -265,24 +336,38 @@ class CrossAssetCapacitySizer:
             pools = (rwas + memes)[:7]
 
         cur_slot = self.rpc.get_current_slot() if req.prefer_live_api else None
-        max_valid_slot = (cur_slot + max(2, req.landing_latency_slots + 2)) if cur_slot is not None else None
+        max_valid_slot = (
+            (cur_slot + max(2, req.landing_latency_slots + 2))
+            if cur_slot is not None
+            else None
+        )
 
         provenances: list[DataProvenance] = [p.provenance for p in pools[:8]]
         curves: list[PoolCapacityCurve] = []
 
         for pool in pools:
-            quote_res = max(pool.reserve_in_usd * 0.5, 250.0)
+            quote_res = pool.reserve_in_usd / 2
+            if quote_res <= 0:
+                continue
             # Estimate per-slot volatility drag from 1h move
-            vol_per_slot_bps = min(80.0, max(1.5, abs(pool.price_change_h1_pct) * 1.8)) * (req.landing_latency_slots * 0.5)
-            rt_fee_bps = pool.dex_fee_bps * 2.0
+            vol_per_slot_bps = min(
+                80.0, max(1.5, abs(pool.price_change_h1_pct) * 1.8)
+            ) * (req.landing_latency_slots * 0.5)
+            # Independent balanced entry/exit pools. Exit spot moves by gross edge.
+            growth = 1 + req.expected_gross_edge_bps / 10000
+            keep = 1 - pool.dex_fee_bps / 10000
+
+            def proceeds_ratio(size, k):
+                return growth * k * k / (1 + size / quote_res * (k + growth * k * k))
 
             pts: list[CapacityPoint] = []
             best_clip = 0.0
             best_profit = 0.0
 
             for sz in sorted(req.trade_sizes_usd):
-                one_way_bps = (sz / (quote_res + sz)) * 10_000.0
-                rt_depth_bps = one_way_bps * 2.0
+                no_fee = proceeds_ratio(sz, 1)
+                rt_depth_bps = (growth - no_fee) * 10000
+                rt_fee_bps = (no_fee - proceeds_ratio(sz, keep)) * 10000
                 tot_cost_bps = rt_depth_bps + rt_fee_bps + vol_per_slot_bps
                 net_edge_bps = req.expected_gross_edge_bps - tot_cost_bps
                 net_profit_usd = sz * (net_edge_bps / 10_000.0)
@@ -301,16 +386,16 @@ class CrossAssetCapacitySizer:
                     )
                 )
 
-            # Analytical break-even ceiling where 2 * (q / (R_q + q)) * 10000 = gross_edge - rt_fee - lat_drag
-            avail_bps = req.expected_gross_edge_bps - rt_fee_bps - vol_per_slot_bps
-            if avail_bps <= 0:
-                ceiling_usd = 0.0
-            else:
-                target_one_way_frac = min(0.89, (avail_bps / 2.0) / 10_000.0)
-                ceiling_usd = quote_res * (target_one_way_frac / max(1e-6, 1.0 - target_one_way_frac))
-
-            opt_one_way_bps = (best_clip / (quote_res + best_clip)) * 10_000.0 if best_clip > 0 else 25.0
-            guard_bps = int(min(1500, max(25, round(opt_one_way_bps + vol_per_slot_bps + 25.0))))
+            required = 1 + vol_per_slot_bps / 10000
+            ceiling_usd = (
+                quote_res
+                * max(0, growth * keep * keep / required - 1)
+                / (keep + growth * keep * keep)
+            )
+            opt_one_way_bps = best_clip * keep / quote_res * 10000
+            guard_bps = int(
+                min(1500, max(25, round(opt_one_way_bps + vol_per_slot_bps + 25.0)))
+            )
 
             curves.append(
                 PoolCapacityCurve(

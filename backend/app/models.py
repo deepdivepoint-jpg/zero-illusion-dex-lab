@@ -1,12 +1,16 @@
 """ZeroIllusion DEX Lab — Pydantic v2 schemas with 100% traceable CoinGecko & Solana provenance."""
+
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 from pydantic import BaseModel, Field
 
 
 class DataProvenance(BaseModel):
-    source_tier: str = Field(..., description="coingecko_analyst_pro | coingecko_demo | coingecko_onchain_public_v2 | verified_snapshot | solana_mainnet_rpc")
+    source_tier: str = Field(
+        ...,
+        description="coingecko_analyst_pro | coingecko_demo | coingecko_onchain_public_v2 | verified_snapshot | solana_mainnet_rpc",
+    )
     endpoint_path: str
     fetched_at_utc: str
     payload_sha256_16: str
@@ -29,13 +33,25 @@ class PoolSummary(BaseModel):
     buys_h24: int
     sells_h24: int
     pool_created_at: Optional[str] = None
-    asset_class: Literal["long_tail_meme", "tokenized_rwa_or_reference", "established_solana"] = "long_tail_meme"
+    asset_class: Literal[
+        "long_tail_meme", "tokenized_rwa_or_reference", "established_solana"
+    ] = "long_tail_meme"
     survival_status: Literal["active", "distressed", "dead_or_collapsed"] = "active"
     dex_fee_bps: float = 30.0
     provenance: DataProvenance
 
 
-class BacktestRequest(BaseModel):
+class DepthObservation(BaseModel, allow_inf_nan=False):
+    available_ts: int = Field(gt=0)
+    reserve_usd: float = Field(gt=0)
+    fee_bps: float = Field(ge=0, lt=10000)
+
+
+class BacktestRequest(BaseModel, allow_inf_nan=False):
+    mode: Literal["snapshot_stress", "as_of_depth"] = "snapshot_stress"
+    depth_history: dict[str, list[DepthObservation]] = Field(default_factory=dict)
+    max_depth_age_sec: int = Field(60, ge=1, le=3600)
+    max_gap_bars: int = Field(3, ge=1, le=10)
     pool_addresses: Optional[list[str]] = Field(
         default=None,
         description="Optional explicit Solana pool addresses; defaults to full cohort including dead/collapsed pools.",
@@ -52,19 +68,31 @@ class BacktestRequest(BaseModel):
     )
     initial_capital_usd: float = Field(default=1000.0, ge=50.0, le=1_000_000.0)
     trade_size_usd: float = Field(default=200.0, ge=10.0, le=100_000.0)
-    momentum_entry_pct: float = Field(default=2.5, ge=0.2, le=50.0, description="Breakout return threshold (%) over lookback bars.")
+    momentum_entry_pct: float = Field(
+        default=2.5,
+        ge=0.2,
+        le=50.0,
+        description="Breakout return threshold (%) over lookback bars.",
+    )
     lookback_bars: int = Field(default=3, ge=1, le=30)
     take_profit_pct: float = Field(default=15.0, ge=1.0, le=500.0)
     stop_loss_pct: float = Field(default=10.0, ge=1.0, le=90.0)
     max_hold_bars: int = Field(default=15, ge=2, le=240)
-    landing_latency_slots: int = Field(default=2, ge=0, le=20, description="Solana slot landing delay (~400ms/slot).")
+    landing_latency_slots: int = Field(
+        default=2, ge=0, le=20, description="Solana slot landing delay (~400ms/slot)."
+    )
     priority_fee_usd: float = Field(default=0.12, ge=0.0, le=20.0)
     failed_tx_rate_pct: float = Field(default=6.0, ge=0.0, le=50.0)
-    prefer_live_api: bool = Field(default=False, description="Query live CoinGecko API when true; use verified snapshots + cache by default for instant response.")
+    prefer_live_api: bool = Field(
+        default=False,
+        description="Query live CoinGecko API when true; use verified snapshots + cache by default for instant response.",
+    )
 
 
 class StrategyTrackMetrics(BaseModel):
     label: str
+    skipped_capital: int = 0
+    unresolved_exits: int = 0
     total_trades: int
     win_rate_pct: float
     session_reset_net_pnl_usd: float
@@ -79,6 +107,7 @@ class StrategyTrackMetrics(BaseModel):
 
 
 class IllusionDecomposition(BaseModel):
+    reserve_guard_gap_usd: float
     total_illusion_gap_usd: float
     total_illusion_gap_pct: float
     survivorship_bias_gap_usd: float
@@ -91,14 +120,16 @@ class TradeAuditRow(BaseModel):
     pool_address: str
     pool_name: str
     survival_status: str
+    entry_ts: int
+    exit_ts: int
     signal_ts: int
-    entry_price_naive: float
+    entry_price_naive: float | None
     entry_price_reality: float
-    exit_price_naive: float
+    exit_price_naive: float | None
     exit_price_reality: float
     exit_reason_naive: str
     exit_reason_reality: str
-    naive_pnl_usd: float
+    naive_pnl_usd: float | None
     reality_pnl_usd: float
     entry_impact_bps: float
     exit_impact_bps: float
@@ -106,9 +137,11 @@ class TradeAuditRow(BaseModel):
 
 
 class BacktestCompareResponse(BaseModel):
+    mode: str
+    coverage: list[dict]
     cohort_size: int
     dead_or_distressed_pools_count: int
-    candle_resolution_sec: int
+    candle_resolution_sec: int | None
     naive_metrics: StrategyTrackMetrics
     reality_metrics: StrategyTrackMetrics
     illusion_decomposition: IllusionDecomposition
@@ -117,9 +150,17 @@ class BacktestCompareResponse(BaseModel):
 
 
 class AutopsyRequest(BaseModel):
-    pool_address: Optional[str] = Field(default=None, description="Solana pool address to inspect swaps on.")
-    wallet_address: Optional[str] = Field(default=None, description="Optional trader wallet address to filter on the selected pool tape.")
-    tx_signature: Optional[str] = Field(default=None, description="Optional specific Solana swap transaction signature for 1-lamport RPC autopsy.")
+    pool_address: Optional[str] = Field(
+        default=None, description="Solana pool address to inspect swaps on."
+    )
+    wallet_address: Optional[str] = Field(
+        default=None,
+        description="Optional trader wallet address to filter on the selected pool tape.",
+    )
+    tx_signature: Optional[str] = Field(
+        default=None,
+        description="Optional specific Solana swap transaction signature for 1-lamport RPC autopsy.",
+    )
     max_swaps: int = Field(default=25, ge=1, le=100)
     assumed_signal_lead_sec: int = Field(default=1, ge=0, le=15)
     prefer_live_api: bool = Field(default=False)
@@ -144,7 +185,9 @@ class SwapAutopsyItem(BaseModel):
     landing_latency_drift_usd: float
     unexplained_bps: float
     unexplained_usd: float
-    same_slot_pattern: Literal["no_pattern", "same_direction_cluster", "possible_sandwich"]
+    same_slot_pattern: Literal[
+        "no_pattern", "same_direction_cluster", "possible_sandwich"
+    ]
     rpc_verified_fee_lamports: Optional[int] = None
 
 
@@ -162,7 +205,9 @@ class AutopsySummaryResponse(BaseModel):
     tape_end: Optional[str]
     matched_count: int
     unpriced_count: int
-    verdict: Literal["NO_MATCH","INSUFFICIENT_DATA","REVIEW_SLOT_PATTERN","NO_PATTERN_OBSERVED"]
+    verdict: Literal[
+        "NO_MATCH", "INSUFFICIENT_DATA", "REVIEW_SLOT_PATTERN", "NO_PATTERN_OBSERVED"
+    ]
     recommendation: str
     swaps: list[SwapAutopsyItem]
     provenance: list[DataProvenance]
@@ -171,8 +216,20 @@ class AutopsySummaryResponse(BaseModel):
 class CapacityRequest(BaseModel):
     pool_addresses: Optional[list[str]] = None
     expected_gross_edge_bps: float = Field(default=300.0, ge=10.0, le=5000.0)
-    trade_sizes_usd: list[float] = Field(
-        default_factory=lambda: [25.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0]
+    trade_sizes_usd: list[Annotated[float, Field(gt=0, le=1e9)]] = Field(
+        min_length=1,
+        max_length=100,
+        default_factory=lambda: [
+            25.0,
+            50.0,
+            100.0,
+            250.0,
+            500.0,
+            1000.0,
+            2500.0,
+            5000.0,
+            10000.0,
+        ],
     )
     landing_latency_slots: int = Field(default=2, ge=0, le=10)
     prefer_live_api: bool = False

@@ -80,7 +80,7 @@
             <h1 class="text-base font-bold tracking-tight text-white">ZeroIllusion DEX Lab</h1>
             <span class="badge bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">CoinGecko Onchain API × Solana</span>
           </div>
-          <p class="text-xs text-slate-400">Survivorship-bias-free Solana backtester, 1-lamport swap/MEV autopsy &amp; cross-asset RWA capacity sizer</p>
+          <p class="text-xs text-slate-400">Selected-pool stress replay, wallet tape review &amp; cross-asset RWA capacity sizer</p>
         </div>
       </div>
 
@@ -102,8 +102,8 @@
 
     <!-- Navigation Tabs -->
     <div class="max-w-7xl mx-auto px-4 flex gap-2 overflow-x-auto">
-      <button class="tab-btn active" data-tab="backtest">1. Naive vs. Reality Backtester</button>
-      <button class="tab-btn" data-tab="autopsy">2. Wallet Slippage &amp; Same-Slot MEV Autopsy</button>
+      <button class="tab-btn active" data-tab="backtest">1. Baseline vs. stress</button>
+      <button class="tab-btn" data-tab="autopsy">2. Wallet Slippage &amp; Same-slot patterns Autopsy</button>
       <button class="tab-btn" data-tab="capacity">3. Cross-Asset Capacity Sizer (Meme vs. RWA)</button>
     </div>
   </header>
@@ -161,7 +161,7 @@
       <!-- Summary Banner -->
       <div id="btBanner" class="card p-4 border-l-4 border-l-amber-500 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div class="text-xs uppercase tracking-wider text-amber-400 font-semibold">6 Anti-Inflation Reality Metrics</div>
+          <div class="text-xs uppercase tracking-wider text-amber-400 font-semibold">Funded stress scenario</div>
           <div id="btHeadline" class="text-sm text-slate-200 mt-0.5">Loading verified Solana pool cohort (1-second Analyst Pro OHLCV)...</div>
         </div>
         <div id="btResBadge" class="badge bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 mono">Resolution: 1s OHLCV</div>
@@ -179,19 +179,20 @@
 
         <div class="card p-5 border-emerald-500/40">
           <div class="flex items-center justify-between mb-3">
-            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Zero-Illusion Physical Reality</span>
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Funded stress replay</span>
             <span class="badge bg-emerald-500/15 text-emerald-300">Dead Pools + Slot Delay + CPMM + Unreset DD</span>
           </div>
           <div id="realityMetricsGrid" class="grid grid-cols-3 gap-3 text-sm"></div>
         </div>
       </div>
 
-      <!-- 4-Factor Illusion Waterfall -->
+      <div class="card p-4 text-sm">Selected examples use capture-time liquidity throughout. This stress scenario includes hindsight. Missing exits lock the stake through the tape and count as a full loss. Drawdown uses settled trades. The API also accepts timestamped depth history.<details><summary>Coverage and skipped signals</summary><pre id="coverage" class="overflow-auto"></pre></details></div>
+      <!-- 5-Factor Illusion Waterfall -->
       <div class="card p-5">
         <div class="flex items-center justify-between mb-3">
           <div>
-            <h2 class="text-sm font-bold text-white">4-Factor Additive Backtest Illusion Decomposition</h2>
-            <p class="text-xs text-slate-400">Exact attribution of why naive backtest PnL diverges from live Solana wallet outcomes</p>
+            <h2 class="text-sm font-bold text-white">5-Factor Additive Backtest Illusion Decomposition</h2>
+            <p class="text-xs text-slate-400">Sequential scenario differences include changes to later trade eligibility.</p>
           </div>
           <div id="totalGapBadge" class="mono text-sm font-bold text-rose-400">Gap: --</div>
         </div>
@@ -209,11 +210,11 @@
                 <th>Status</th>
                 <th>Timestamp (UTC)</th>
                 <th>Naive PnL</th>
-                <th>Reality PnL</th>
+                <th>Stress PnL</th>
                 <th>Entry Impact</th>
                 <th>Exit Impact</th>
                 <th>Latency Drift</th>
-                <th>Reality Exit</th>
+                <th>Stress exit</th>
               </tr>
             </thead>
             <tbody id="btTradesBody" class="mono"></tbody>
@@ -276,7 +277,7 @@
                 <th>Total Cost</th>
                 <th>1. CPMM Depth</th>
                 <th>2. Slot Latency</th>
-                <th>3. Same-Slot MEV</th>
+                <th>3. Unexplained</th>
                 <th>Slot Ordering Pattern</th>
               </tr>
             </thead>
@@ -340,7 +341,7 @@
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <div>
           <h3 class="text-base font-bold text-white">Cryptographic Data Provenance (Zero Synthetic Data)</h3>
-          <p class="text-xs text-slate-400">Every figure traces directly to CoinGecko Onchain API payloads &amp; Solana Mainnet RPC slots</p>
+          <p class="text-xs text-slate-400">Snapshot source records. Fees, delays and pool depths are modeling assumptions.</p>
         </div>
         <button id="closeProvBtn" class="px-3 py-1 rounded bg-slate-800 text-slate-300 text-xs">Close</button>
       </div>

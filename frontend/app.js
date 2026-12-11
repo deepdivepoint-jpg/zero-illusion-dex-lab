@@ -86,12 +86,13 @@ document.getElementById("closeProvBtn").addEventListener("click", () => {
 /* Render Metric Cards */
 function renderTrackMetrics(elId, m, highlightDanger) {
   const items = [
-    ["Session-Reset PnL", fmtUsd(m.session_reset_net_pnl_usd), m.session_reset_net_pnl_usd >= 0 ? "text-emerald-400" : "text-rose-400"],
+    ["Funded PnL", fmtUsd(m.session_reset_net_pnl_usd), m.session_reset_net_pnl_usd >= 0 ? "text-emerald-400" : "text-rose-400"],
     ["Ex-Top-2 Outlier PnL", fmtUsd(m.outlier_ex_top2_net_pnl_usd), m.outlier_ex_top2_net_pnl_usd >= 0 ? "text-emerald-300" : "text-amber-300"],
-    ["Unreset MaxDD", `${fmtPlainUsd(m.unreset_continuous_max_dd_usd)} (${m.unreset_continuous_max_dd_pct}%)`, highlightDanger && m.unreset_continuous_max_dd_pct > 25 ? "text-rose-400" : "text-slate-200"],
-    ["100-Path Ruin Prob", `${m.ruin_probability_pct}%`, m.ruin_probability_pct > 10 ? "text-rose-400" : "text-emerald-300"],
+    ["Settlement drawdown", `${fmtPlainUsd(m.unreset_continuous_max_dd_usd)} (${m.unreset_continuous_max_dd_pct}%)`, highlightDanger && m.unreset_continuous_max_dd_pct > 25 ? "text-rose-400" : "text-slate-200"],
+    ["Bootstrap below 35% (100 paths)", `${m.ruin_probability_pct}%`, m.ruin_probability_pct > 10 ? "text-rose-400" : "text-emerald-300"],
     ["Trades / Win Rate", `${m.total_trades} (${m.win_rate_pct}%)`, "text-slate-200"],
-    ["Dead-Pool Traps", `${m.dead_pool_entries} entries`, m.dead_pool_entries > 0 ? "text-rose-400" : "text-emerald-300"],
+    ["Cash skips / unresolved exits", m.skipped_capital+" / "+m.unresolved_exits,"text-amber-300"],
+    ["Snapshot distress", `${m.dead_pool_entries} entries`, m.dead_pool_entries > 0 ? "text-rose-400" : "text-emerald-300"],
   ];
   document.getElementById(elId).innerHTML = items
     .map(
@@ -120,21 +121,23 @@ async function runBacktest() {
   const res = await apiPost("/api/v1/backtest/compare", payload);
   state.lastBacktest = res;
 
-  document.getElementById("btResBadge").textContent = `Resolution: ${res.candle_resolution_sec}s CoinGecko OHLCV`;
+  document.getElementById("btResBadge").textContent = `Resolution: ${res.candle_resolution_sec || "mixed "}s · gaps reported below`;
   document.getElementById("btHeadline").innerHTML =
     `Evaluated <strong class="mono text-white">${res.cohort_size}</strong> Solana pools (<strong class="mono text-rose-300">${res.dead_or_distressed_pools_count}</strong> collapsed/distressed included). ` +
-    `Naive claims <strong class="mono text-sky-300">${fmtUsd(res.naive_metrics.session_reset_net_pnl_usd)}</strong> while physical execution yields <strong class="mono ${res.reality_metrics.session_reset_net_pnl_usd >= 0 ? "text-emerald-300" : "text-rose-400"}">${fmtUsd(res.reality_metrics.session_reset_net_pnl_usd)}</strong>.`;
+    `Baseline yields <strong class="mono text-sky-300">${fmtUsd(res.naive_metrics.session_reset_net_pnl_usd)}</strong> while this stress scenario yields <strong class="mono ${res.reality_metrics.session_reset_net_pnl_usd >= 0 ? "text-emerald-300" : "text-rose-400"}">${fmtUsd(res.reality_metrics.session_reset_net_pnl_usd)}</strong>.`;
 
+  document.getElementById("coverage").textContent=res.coverage.map(x=>x.name+" · "+(x.excluded || (x.bars+" bars at "+x.seconds+"s · max gap "+x.max_gap_sec+"s · rejected lookback/landing "+x.lookback_gaps+"/"+x.landing_gaps+" · "+x.sha16))).join("\n");
   renderTrackMetrics("naiveMetricsGrid", res.naive_metrics, false);
   renderTrackMetrics("realityMetricsGrid", res.reality_metrics, true);
 
   const d = res.illusion_decomposition;
   document.getElementById("totalGapBadge").textContent = `Total Illusion Gap: ${fmtPlainUsd(d.total_illusion_gap_usd)} (${d.total_illusion_gap_pct}%)`;
   const factors = [
-    ["1. Survivorship Bias (Omitted Dead/Collapsed Pools)", d.survivorship_bias_gap_usd, "bg-amber-500"],
-    ["2. Solana Slot Landing Latency Drift (+Slots)", d.landing_latency_gap_usd, "bg-sky-500"],
-    ["3. CPMM Pool Reserve-Depth Slippage Impact", d.cpmm_depth_slippage_gap_usd, "bg-rose-500"],
-    ["4. DEX Fees, Priority Fees & Failed-Tx Drag", d.fee_and_failed_tx_gap_usd, "bg-purple-500"],
+    ["1. Selected sample expansion", d.survivorship_bias_gap_usd, "bg-amber-500"],
+    ["2. Delayed bar landing", d.landing_latency_gap_usd, "bg-sky-500"],
+    ["3. Reserve filter",d.reserve_guard_gap_usd,"bg-indigo-500"],
+    ["4. CPMM Pool Reserve-Depth Slippage Impact", d.cpmm_depth_slippage_gap_usd, "bg-rose-500"],
+    ["5. DEX Fees, Priority Fees & Failed-Tx Drag", d.fee_and_failed_tx_gap_usd, "bg-purple-500"],
   ];
   const maxAbs = Math.max(1, ...factors.map((f) => Math.abs(f[1])));
   document.getElementById("illusionBars").innerHTML = factors
@@ -160,7 +163,7 @@ async function runBacktest() {
         <td class="font-semibold text-white">${t.pool_name}</td>
         <td><span class="badge ${t.survival_status === "active" ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${t.survival_status}</span></td>
         <td class="text-slate-400">${new Date(t.signal_ts * 1000).toISOString().slice(11, 19)}</td>
-        <td class="${t.naive_pnl_usd >= 0 ? "text-sky-300" : "text-slate-400"}">${fmtUsd(t.naive_pnl_usd)}</td>
+        <td class="${t.naive_pnl_usd >= 0 ? "text-sky-300" : "text-slate-400"}">${t.naive_pnl_usd===null?"—":fmtUsd(t.naive_pnl_usd)}</td>
         <td class="${t.reality_pnl_usd >= 0 ? "text-emerald-400" : "text-rose-400"} font-semibold">${fmtUsd(t.reality_pnl_usd)}</td>
         <td>${t.entry_impact_bps} bps</td>
         <td>${t.exit_impact_bps} bps</td>
@@ -337,7 +340,7 @@ document.getElementById("runCapacityBtn").addEventListener("click", runCapacity)
 /* Bootstrap */
 (async function init() {
   try {
-    const h = await apiGet("/api/v1/health?check_live_rpc=true");
+    const h = await apiGet("/api/v1/health?check_live_rpc=false");
     document.getElementById("tierBadge").textContent = `Tier: ${h.active_coingecko_tier}`;
     document.getElementById("slotBadge").textContent = `Solana Slot: ${h.current_solana_slot ? h.current_solana_slot.toLocaleString() : "Snapshot Mode"}`;
 

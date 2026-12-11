@@ -1,4 +1,5 @@
 """Solana Mainnet JSON-RPC Inspector — 1-lamport integer swap accounting & slot guard planner."""
+
 from __future__ import annotations
 
 import hashlib
@@ -12,12 +13,19 @@ import httpx
 from app.models import DataProvenance
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_SNAPSHOT_PATH = REPO_ROOT / "fixtures" / "verified_coingecko_snapshots" / "solana_longtail_verified_cohort.json"
+DEFAULT_SNAPSHOT_PATH = (
+    REPO_ROOT
+    / "fixtures"
+    / "verified_coingecko_snapshots"
+    / "solana_longtail_verified_cohort.json"
+)
 LAMPORTS_PER_SOL = 1_000_000_000
 
 
 def _sha16(obj: Any) -> str:
-    raw = json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    raw = json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str).encode(
+        "utf-8"
+    )
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
@@ -51,8 +59,14 @@ class ParsedRpcSwap:
 
 
 class SolanaRpcInspector:
-    def __init__(self, rpc_url: Optional[str] = None, snapshot_path: Path = DEFAULT_SNAPSHOT_PATH) -> None:
-        self.rpc_url = (rpc_url or os.environ.get("SOLANA_RPC_URL") or "https://solana-rpc.publicnode.com").strip()
+    def __init__(
+        self, rpc_url: Optional[str] = None, snapshot_path: Path = DEFAULT_SNAPSHOT_PATH
+    ) -> None:
+        self.rpc_url = (
+            rpc_url
+            or os.environ.get("SOLANA_RPC_URL")
+            or "https://solana-rpc.publicnode.com"
+        ).strip()
         self.fallback_rpc_urls = [
             self.rpc_url,
             "https://solana-rpc.publicnode.com",
@@ -65,12 +79,20 @@ class SolanaRpcInspector:
         last_err: Optional[Exception] = None
         for url in dict.fromkeys(self.fallback_rpc_urls):
             try:
-                with httpx.Client(timeout=10.0, headers={"Content-Type": "application/json", "User-Agent": "ZeroIllusionDexLab/0.1"}) as client:
+                with httpx.Client(
+                    timeout=10.0,
+                    headers={
+                        "Content-Type": "application/json",
+                        "User-Agent": "ZeroIllusionDexLab/0.1",
+                    },
+                ) as client:
                     resp = client.post(url, json=payload)
                     resp.raise_for_status()
                     body = resp.json()
                     if "error" in body:
-                        raise RuntimeError(f"Solana RPC error ({method}): {body['error']}")
+                        raise RuntimeError(
+                            f"Solana RPC error ({method}): {body['error']}"
+                        )
                     return body.get("result")
             except Exception as exc:
                 last_err = exc
@@ -83,11 +105,18 @@ class SolanaRpcInspector:
         except Exception:
             return None
 
-    def get_wallet_recent_signatures(self, wallet_address: str, limit: int = 15) -> list[dict[str, Any]]:
-        res = self._rpc_call("getSignaturesForAddress", [wallet_address, {"limit": limit, "commitment": "confirmed"}])
+    def get_wallet_recent_signatures(
+        self, wallet_address: str, limit: int = 15
+    ) -> list[dict[str, Any]]:
+        res = self._rpc_call(
+            "getSignaturesForAddress",
+            [wallet_address, {"limit": limit, "commitment": "confirmed"}],
+        )
         return res if isinstance(res, list) else []
 
-    def get_parsed_transaction(self, signature: str, prefer_live: bool = True) -> Optional[ParsedRpcSwap]:
+    def get_parsed_transaction(
+        self, signature: str, prefer_live: bool = True
+    ) -> Optional[ParsedRpcSwap]:
         raw_result: Optional[dict[str, Any]] = None
         prov: Optional[DataProvenance] = None
 
@@ -95,7 +124,10 @@ class SolanaRpcInspector:
         if self.snapshot_path.is_file():
             snap = json.loads(self.snapshot_path.read_text(encoding="utf-8"))
             sample = snap.get("sample_solana_rpc_tx")
-            if sample and (not prefer_live or sample.get("provenance", {}).get("tx_signature") == signature):
+            if sample and (
+                not prefer_live
+                or sample.get("provenance", {}).get("tx_signature") == signature
+            ):
                 if sample.get("provenance", {}).get("tx_signature") == signature:
                     raw_result = sample["result"]
                     prov = DataProvenance(**{**sample["provenance"], "is_cached": True})
@@ -103,7 +135,14 @@ class SolanaRpcInspector:
         if raw_result is None and prefer_live:
             res = self._rpc_call(
                 "getTransaction",
-                [signature, {"encoding": "jsonParsed", "maxSupportedTransactionVersion": 0, "commitment": "confirmed"}],
+                [
+                    signature,
+                    {
+                        "encoding": "jsonParsed",
+                        "maxSupportedTransactionVersion": 0,
+                        "commitment": "confirmed",
+                    },
+                ],
             )
             if isinstance(res, dict):
                 raw_result = res
@@ -122,7 +161,9 @@ class SolanaRpcInspector:
         return self.parse_raw_transaction(signature, raw_result, prov)
 
     @staticmethod
-    def parse_raw_transaction(signature: str, raw_tx: dict[str, Any], prov: DataProvenance) -> ParsedRpcSwap:
+    def parse_raw_transaction(
+        signature: str, raw_tx: dict[str, Any], prov: DataProvenance
+    ) -> ParsedRpcSwap:
         slot = int(raw_tx.get("slot") or 0)
         block_time = int(raw_tx.get("blockTime") or 0)
         meta = raw_tx.get("meta") or {}
@@ -130,7 +171,7 @@ class SolanaRpcInspector:
         cu = meta.get("computeUnitsConsumed")
         err = meta.get("err")
 
-        msg = ((raw_tx.get("transaction") or {}).get("message") or {})
+        msg = (raw_tx.get("transaction") or {}).get("message") or {}
         acct_keys = msg.get("accountKeys") or []
         signer_wallet = ""
         for k in acct_keys:
@@ -142,7 +183,9 @@ class SolanaRpcInspector:
                 signer_wallet = k
         if not signer_wallet and acct_keys:
             first = acct_keys[0]
-            signer_wallet = str(first.get("pubkey") if isinstance(first, dict) else first)
+            signer_wallet = str(
+                first.get("pubkey") if isinstance(first, dict) else first
+            )
 
         pre_bals = meta.get("preBalances") or []
         post_bals = meta.get("postBalances") or []
@@ -153,7 +196,10 @@ class SolanaRpcInspector:
         # Exact integer SPL token deltas owned by signer_wallet
         pre_map: dict[str, tuple[int, int]] = {}
         post_map: dict[str, tuple[int, int]] = {}
-        for tbl, target in ((meta.get("preTokenBalances") or [], pre_map), (meta.get("postTokenBalances") or [], post_map)):
+        for tbl, target in (
+            (meta.get("preTokenBalances") or [], pre_map),
+            (meta.get("postTokenBalances") or [], post_map),
+        ):
             for entry in tbl:
                 owner = str(entry.get("owner") or "")
                 if signer_wallet and owner != signer_wallet:

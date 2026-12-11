@@ -1,9 +1,10 @@
 """FastAPI Server for ZeroIllusion DEX Lab (Track: Trading & Financial Markets with CoinGecko Data)."""
+
 from __future__ import annotations
 
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -24,15 +25,11 @@ from app.solana_rpc.parser import SolanaRpcInspector
 app = FastAPI(
     title="ZeroIllusion DEX Lab API",
     version="0.1.0",
-    description="Survivorship-bias-free Solana long-tail DEX backtester, swap execution/MEV autopsy, and cross-asset capacity sizer powered by CoinGecko Onchain API.",
+    description="Selected-pool stress replay, swap tape analysis, and cross-asset capacity sizer powered by CoinGecko Onchain API.",
 )
 
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
 )
 
 cg_client = CoinGeckoOnchainClient()
@@ -106,17 +103,26 @@ def get_snapshot_provenance() -> dict:
     snap = cg_client.load_verified_snapshot()
     pools_meta = {}
     for addr, b in (snap.get("pools") or {}).items():
+        bars, selected = cg_client.get_pool_ohlcv(addr)
         pools_meta[addr] = {
+            "bar_count": len(bars),
+            "seconds": selected.candle_resolution_sec,
             "name": ((b.get("summary") or {}).get("attributes") or {}).get("name"),
-            "pool_detail_sha16": ((b.get("pool_detail") or {}).get("provenance") or {}).get("payload_sha256_16"),
-            "ohlcv_sha16": ((b.get("ohlcv_minute") or {}).get("provenance") or {}).get("payload_sha256_16"),
-            "trades_sha16": ((b.get("trades") or {}).get("provenance") or {}).get("payload_sha256_16"),
+            "pool_detail_sha16": (
+                (b.get("pool_detail") or {}).get("provenance") or {}
+            ).get("payload_sha256_16"),
+            "ohlcv_sha16": selected.payload_sha256_16,
+            "trades_sha16": ((b.get("trades") or {}).get("provenance") or {}).get(
+                "payload_sha256_16"
+            ),
         }
     return {
         "bundle_sha256_16": snap.get("bundle_sha256_16"),
         "captured_at_utc": snap.get("captured_at_utc"),
         "source_tier": snap.get("source_tier"),
-        "synthetic": False,
+        "synthetic": snap.get("synthetic"),
         "pools": pools_meta,
-        "sample_solana_rpc_tx": (snap.get("sample_solana_rpc_tx") or {}).get("provenance"),
+        "sample_solana_rpc_tx": (snap.get("sample_solana_rpc_tx") or {}).get(
+            "provenance"
+        ),
     }

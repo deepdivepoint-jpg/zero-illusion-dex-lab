@@ -1,4 +1,5 @@
 """Unit & integration test suite for ZeroIllusion DEX Lab backend core."""
+
 from __future__ import annotations
 
 import json
@@ -23,7 +24,15 @@ def _build_fixture_snapshot(tmp_path: Path) -> Path:
         "synthetic": False,
     }
 
-    def make_pool(addr: str, name: str, dex: str, reserve_usd: float, chg24: float, candles: list, trades: list) -> dict:
+    def make_pool(
+        addr: str,
+        name: str,
+        dex: str,
+        reserve_usd: float,
+        chg24: float,
+        candles: list,
+        trades: list,
+    ) -> dict:
         item = {
             "id": f"solana_{addr}",
             "type": "pool",
@@ -39,15 +48,23 @@ def _build_fixture_snapshot(tmp_path: Path) -> Path:
             },
             "relationships": {
                 "base_token": {"data": {"id": f"solana_BASE_{addr}"}},
-                "quote_token": {"data": {"id": "solana_So11111111111111111111111111111111111111112"}},
+                "quote_token": {
+                    "data": {"id": "solana_So11111111111111111111111111111111111111112"}
+                },
                 "dex": {"data": {"id": dex}},
             },
         }
         return {
             "summary": item,
             "pool_detail": {"provenance": prov, "payload": {"data": item}},
-            "ohlcv_minute": {"provenance": prov, "payload": {"data": {"attributes": {"ohlcv_list": candles}}}},
-            "trades": {"provenance": prov, "payload": {"data": [{"attributes": t} for t in trades]}},
+            "ohlcv_minute": {
+                "provenance": prov,
+                "payload": {"data": {"attributes": {"ohlcv_list": candles}}},
+            },
+            "trades": {
+                "provenance": prov,
+                "payload": {"data": [{"attributes": t} for t in trades]},
+            },
         }
 
     # Survivor active pool: steady breakout
@@ -56,7 +73,16 @@ def _build_fixture_snapshot(tmp_path: Path) -> Path:
     for k in range(30):
         mult = 1.03 if k in (4, 5, 14, 15) else 1.005
         nxt = round(px * mult, 6)
-        c_alive.append([1796800000 + k * 60, px, round(nxt * 1.02, 6), round(px * 0.995, 6), nxt, 12000.0])
+        c_alive.append(
+            [
+                1796800000 + k * 60,
+                px,
+                round(nxt * 1.02, 6),
+                round(px * 0.995, 6),
+                nxt,
+                12000.0,
+            ]
+        )
         px = nxt
 
     # Dead/collapsed pool: fake breakout followed by -75% liquidity rug crash
@@ -75,7 +101,9 @@ def _build_fixture_snapshot(tmp_path: Path) -> Path:
         px_d = nxt
 
     # Tokenized RWA reference pool (deep $2.9M reserve)
-    c_rwa = [[1796800000 + k * 60, 1.08, 1.081, 1.079, 1.0805, 85000.0] for k in range(30)]
+    c_rwa = [
+        [1796800000 + k * 60, 1.08, 1.081, 1.079, 1.0805, 85000.0] for k in range(30)
+    ]
 
     # Trade tape with an explicit classic same-slot sandwich on slot 479500100 (reversed newest-first as CG returns)
     trades_newest_first = [
@@ -131,12 +159,40 @@ def _build_fixture_snapshot(tmp_path: Path) -> Path:
         "source_tier": "coingecko_analyst_pro",
         "bundle_sha256_16": "feedfacecafebeef",
         "pools": {
-            "POOL_ALIVE": make_pool("POOL_ALIVE", "MEME_ALIVE / SOL", "raydium", 140000.0, 42.0, c_alive, trades_newest_first),
-            "POOL_DEAD": make_pool("POOL_DEAD", "MEME_RUGGED / SOL", "pumpswap", 3200.0, -84.0, c_dead, trades_newest_first),
-            "POOL_USDY": make_pool("POOL_USDY", "USDY / USDC", "orca", 2900000.0, 0.2, c_rwa, trades_newest_first),
+            "POOL_ALIVE": make_pool(
+                "POOL_ALIVE",
+                "MEME_ALIVE / SOL",
+                "raydium",
+                140000.0,
+                42.0,
+                c_alive,
+                trades_newest_first,
+            ),
+            "POOL_DEAD": make_pool(
+                "POOL_DEAD",
+                "MEME_RUGGED / SOL",
+                "pumpswap",
+                3200.0,
+                -84.0,
+                c_dead,
+                trades_newest_first,
+            ),
+            "POOL_USDY": make_pool(
+                "POOL_USDY",
+                "USDY / USDC",
+                "orca",
+                2900000.0,
+                0.2,
+                c_rwa,
+                trades_newest_first,
+            ),
         },
         "sample_solana_rpc_tx": {
-            "provenance": {**prov, "source_tier": "solana_mainnet_rpc", "tx_signature": "sig_victim_swap"},
+            "provenance": {
+                **prov,
+                "source_tier": "solana_mainnet_rpc",
+                "tx_signature": "sig_victim_swap",
+            },
             "result": {
                 "slot": 479500100,
                 "blockTime": 1796800202,
@@ -147,13 +203,27 @@ def _build_fixture_snapshot(tmp_path: Path) -> Path:
                     "preBalances": [2_000_000_000],
                     "postBalances": [1_733_317_583],
                     "preTokenBalances": [
-                        {"owner": "VICTIM_TRADER_WALLET", "mint": "BASE_MINT", "uiTokenAmount": {"amount": "0", "decimals": 6}}
+                        {
+                            "owner": "VICTIM_TRADER_WALLET",
+                            "mint": "BASE_MINT",
+                            "uiTokenAmount": {"amount": "0", "decimals": 6},
+                        }
                     ],
                     "postTokenBalances": [
-                        {"owner": "VICTIM_TRADER_WALLET", "mint": "BASE_MINT", "uiTokenAmount": {"amount": "375586854", "decimals": 6}}
+                        {
+                            "owner": "VICTIM_TRADER_WALLET",
+                            "mint": "BASE_MINT",
+                            "uiTokenAmount": {"amount": "375586854", "decimals": 6},
+                        }
                     ],
                 },
-                "transaction": {"message": {"accountKeys": [{"pubkey": "VICTIM_TRADER_WALLET", "signer": True}]}},
+                "transaction": {
+                    "message": {
+                        "accountKeys": [
+                            {"pubkey": "VICTIM_TRADER_WALLET", "signer": True}
+                        ]
+                    }
+                },
             },
         },
     }
@@ -164,7 +234,12 @@ def _build_fixture_snapshot(tmp_path: Path) -> Path:
 
 def test_illusion_decomposition_and_survivorship_gap(tmp_path: Path) -> None:
     snap_file = _build_fixture_snapshot(tmp_path)
-    cg = CoinGeckoOnchainClient(pro_api_key="", demo_api_key="", snapshot_path=snap_file, cache_db_path=tmp_path / "cache.db")
+    cg = CoinGeckoOnchainClient(
+        pro_api_key="",
+        demo_api_key="",
+        snapshot_path=snap_file,
+        cache_db_path=tmp_path / "cache.db",
+    )
     bt = ZeroIllusionBacktester(cg)
 
     res = bt.run_comparison(
@@ -185,12 +260,16 @@ def test_illusion_decomposition_and_survivorship_gap(tmp_path: Path) -> None:
     assert res.dead_or_distressed_pools_count == 1
     assert res.naive_metrics.dead_pool_entries == 0
     assert res.reality_metrics.dead_pool_entries >= 1
-    assert res.naive_metrics.session_reset_net_pnl_usd > res.reality_metrics.session_reset_net_pnl_usd
+    assert (
+        res.naive_metrics.session_reset_net_pnl_usd
+        > res.reality_metrics.session_reset_net_pnl_usd
+    )
 
     # Exact additive 4-factor illusion decomposition check (within rounding 0.01 USD)
     d = res.illusion_decomposition
     sum_parts = (
         d.survivorship_bias_gap_usd
+        + d.reserve_guard_gap_usd
         + d.landing_latency_gap_usd
         + d.cpmm_depth_slippage_gap_usd
         + d.fee_and_failed_tx_gap_usd
@@ -200,9 +279,16 @@ def test_illusion_decomposition_and_survivorship_gap(tmp_path: Path) -> None:
     assert d.cpmm_depth_slippage_gap_usd > 0.0
 
 
-def test_wallet_autopsy_detects_same_slot_sandwich_and_rpc_1lamport(tmp_path: Path) -> None:
+def test_wallet_autopsy_detects_same_slot_sandwich_and_rpc_1lamport(
+    tmp_path: Path,
+) -> None:
     snap_file = _build_fixture_snapshot(tmp_path)
-    cg = CoinGeckoOnchainClient(pro_api_key="", demo_api_key="", snapshot_path=snap_file, cache_db_path=tmp_path / "cache.db")
+    cg = CoinGeckoOnchainClient(
+        pro_api_key="",
+        demo_api_key="",
+        snapshot_path=snap_file,
+        cache_db_path=tmp_path / "cache.db",
+    )
     rpc = SolanaRpcInspector(snapshot_path=snap_file)
     autopsy = WalletExecutionAutopsy(cg, rpc)
 
@@ -220,22 +306,39 @@ def test_wallet_autopsy_detects_same_slot_sandwich_and_rpc_1lamport(tmp_path: Pa
     assert sw.unexplained_bps > 100.0
     assert sw.rpc_verified_fee_lamports == 15750
     # 3-way cost components must sum exactly to total execution cost
-    parts_bps = sw.pure_cpmm_depth_impact_bps + sw.landing_latency_drift_bps + sw.unexplained_bps
+    parts_bps = (
+        sw.pure_cpmm_depth_impact_bps
+        + sw.landing_latency_drift_bps
+        + sw.unexplained_bps
+    )
     assert abs(sw.total_execution_cost_bps - parts_bps) <= 0.05
     assert res.verdict == "REVIEW_SLOT_PATTERN"
 
 
 def test_cross_asset_capacity_rwa_vs_thin_meme(tmp_path: Path) -> None:
     snap_file = _build_fixture_snapshot(tmp_path)
-    cg = CoinGeckoOnchainClient(pro_api_key="", demo_api_key="", snapshot_path=snap_file, cache_db_path=tmp_path / "cache.db")
+    cg = CoinGeckoOnchainClient(
+        pro_api_key="",
+        demo_api_key="",
+        snapshot_path=snap_file,
+        cache_db_path=tmp_path / "cache.db",
+    )
     rpc = SolanaRpcInspector(snapshot_path=snap_file)
     sizer = CrossAssetCapacitySizer(cg, rpc)
 
-    res = sizer.compare_capacity(CapacityRequest(expected_gross_edge_bps=220.0, prefer_live_api=False))
+    res = sizer.compare_capacity(
+        CapacityRequest(expected_gross_edge_bps=220.0, prefer_live_api=False)
+    )
     by_addr = {p.pool_address: p for p in res.pools}
     assert by_addr["POOL_USDY"].asset_class == "tokenized_rwa_or_reference"
-    assert by_addr["POOL_USDY"].breakeven_capacity_ceiling_usd > by_addr["POOL_ALIVE"].breakeven_capacity_ceiling_usd
-    assert by_addr["POOL_ALIVE"].breakeven_capacity_ceiling_usd > by_addr["POOL_DEAD"].breakeven_capacity_ceiling_usd
+    assert (
+        by_addr["POOL_USDY"].breakeven_capacity_ceiling_usd
+        > by_addr["POOL_ALIVE"].breakeven_capacity_ceiling_usd
+    )
+    assert (
+        by_addr["POOL_ALIVE"].breakeven_capacity_ceiling_usd
+        > by_addr["POOL_DEAD"].breakeven_capacity_ceiling_usd
+    )
 
 
 def test_solana_rpc_1lamport_integer_parser() -> None:
@@ -251,7 +354,9 @@ def test_solana_rpc_1lamport_integer_parser() -> None:
             "preTokenBalances": [],
             "postTokenBalances": [],
         },
-        "transaction": {"message": {"accountKeys": [{"pubkey": "WALLET_A", "signer": True}]}},
+        "transaction": {
+            "message": {"accountKeys": [{"pubkey": "WALLET_A", "signer": True}]}
+        },
     }
     prov = DataProvenance(
         source_tier="solana_mainnet_rpc",
@@ -279,29 +384,108 @@ def test_fastapi_health_and_real_analyst_snapshot_e2e() -> None:
     assert body["status"] == "ok"
     assert body["verified_snapshot_pool_count"] >= 6
 
-    bt_unguarded = client.post("/api/v1/backtest/compare", json={"momentum_entry_pct": 1.2, "min_reserve_guard_usd": 0.0}).json()
-    bt_guarded = client.post("/api/v1/backtest/compare", json={"momentum_entry_pct": 1.2, "min_reserve_guard_usd": 15000.0}).json()
+    bt_unguarded = client.post(
+        "/api/v1/backtest/compare",
+        json={"momentum_entry_pct": 1.2, "min_reserve_guard_usd": 0.0},
+    ).json()
+    bt_guarded = client.post(
+        "/api/v1/backtest/compare",
+        json={"momentum_entry_pct": 1.2, "min_reserve_guard_usd": 15000.0},
+    ).json()
     assert bt_unguarded["candle_resolution_sec"] == 1
     assert bt_guarded["reality_metrics"]["dead_pool_entries"] == 0
-    assert bt_guarded["reality_metrics"]["session_reset_net_pnl_usd"] > bt_unguarded["reality_metrics"]["session_reset_net_pnl_usd"]
+    assert (
+        bt_guarded["reality_metrics"]["session_reset_net_pnl_usd"]
+        > bt_unguarded["reality_metrics"]["session_reset_net_pnl_usd"]
+    )
 
-    cap = client.post("/api/v1/capacity/compare", json={"expected_gross_edge_bps": 300.0}).json()
+    cap = client.post(
+        "/api/v1/capacity/compare", json={"expected_gross_edge_bps": 300.0}
+    ).json()
     names = [p["pool_name"] for p in cap["pools"]]
     assert any("USDY" in n for n in names)
-
 
 
 def test_filters_never_broaden_to_unrelated_swaps():
     client = TestClient(app)
     url = "/api/v1/autopsy/analyze"
-    sample = client.post(url,json={}).json()["swaps"][0]
-    for query in ({"wallet_address":"missing"}, {"tx_signature":"missing"},
-                  {"wallet_address":"wrong","tx_signature":sample["tx_signature"]}):
-        result = client.post(url,json=query).json()
+    sample = client.post(url, json={}).json()["swaps"][0]
+    for query in (
+        {"wallet_address": "missing"},
+        {"tx_signature": "missing"},
+        {"wallet_address": "wrong", "tx_signature": sample["tx_signature"]},
+    ):
+        result = client.post(url, json=query).json()
         assert result["verdict"] == "NO_MATCH"
         assert result["matched_count"] == 0 and not result["swaps"]
         assert result["pool_address"] and result["tape_start"] and result["tape_end"]
 
 
 def test_reference_never_uses_a_later_trade():
-    assert WalletExecutionAutopsy._lookup_reference_price([{"ts_unix":11,"fill_px":10}],[],1,10,0)==0
+    assert (
+        WalletExecutionAutopsy._lookup_reference_price(
+            [{"ts_unix": 11, "fill_px": 10}], [], 1, 10, 0
+        )
+        == 0
+    )
+
+
+def test_constant_product_and_locked_capital():
+    from types import SimpleNamespace
+    from app.backtester.engine import buy_tokens, sell_usd, fund
+
+    assert buy_tokens(250, 1, 500, 0) == 125
+    assert sell_usd(125, 2, 500, 0) == 125
+
+    def trade(addr, start, end):
+        return dict(
+            pool=SimpleNamespace(pool_address=addr),
+            signal_ts=start,
+            exit_ts=end,
+            stake=100,
+            proceeds=100,
+        )
+
+    settled, skipped = fund([trade("a", 1, 5), trade("b", 2, 3), trade("c", 5, 6)], 100)
+    assert skipped == 1 and [r["pool"].pool_address for r in settled] == ["a", "c"]
+
+
+def test_depth_is_as_of_availability_and_expires():
+    from types import SimpleNamespace
+    from app.backtester.engine import depth_lookup
+
+    q = BacktestRequest(
+        mode="as_of_depth",
+        depth_history={
+            "p": [
+                dict(available_ts=t, reserve_usd=v, fee_bps=30)
+                for t, v in [(10, 100), (100, 500)]
+            ]
+        },
+    )
+    at = depth_lookup(SimpleNamespace(pool_address="p"), q)
+    assert at(9) is None and at(10)[0] == 100 and at(71) is None and at(100)[0] == 500
+
+
+def test_replay_cash_time_coverage_and_guard_attribution():
+    c = TestClient(app)
+    r = c.post(
+        "/api/v1/backtest/compare",
+        json=dict(momentum_entry_pct=1.2, min_reserve_guard_usd=15000),
+    ).json()
+    assert len(r["coverage"]) == 7 and any("excluded" in x for x in r["coverage"])
+    assert r["reality_metrics"]["unreset_continuous_max_dd_pct"] <= 100
+    assert all(t["entry_ts"] >= t["signal_ts"] + 0.8 for t in r["sample_trades"])
+    d = r["illusion_decomposition"]
+    assert (
+        abs(
+            sum(
+                v
+                for k, v in d.items()
+                if k.endswith("_usd") and not k.startswith("total")
+            )
+            - d["total_illusion_gap_usd"]
+        )
+        < 0.001
+    )
+    assert d["reserve_guard_gap_usd"] != 0
