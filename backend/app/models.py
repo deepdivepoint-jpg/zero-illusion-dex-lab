@@ -118,7 +118,7 @@ class BacktestCompareResponse(BaseModel):
 
 class AutopsyRequest(BaseModel):
     pool_address: Optional[str] = Field(default=None, description="Solana pool address to inspect swaps on.")
-    wallet_address: Optional[str] = Field(default=None, description="Optional trader wallet address to filter or fetch via Solana RPC.")
+    wallet_address: Optional[str] = Field(default=None, description="Optional trader wallet address to filter on the selected pool tape.")
     tx_signature: Optional[str] = Field(default=None, description="Optional specific Solana swap transaction signature for 1-lamport RPC autopsy.")
     max_swaps: int = Field(default=25, ge=1, le=100)
     assumed_signal_lead_sec: int = Field(default=1, ge=0, le=15)
@@ -142,9 +142,9 @@ class SwapAutopsyItem(BaseModel):
     pure_cpmm_depth_impact_usd: float
     landing_latency_drift_bps: float
     landing_latency_drift_usd: float
-    same_slot_mev_excess_bps: float
-    same_slot_mev_excess_usd: float
-    same_slot_pattern: Literal["clean_slot", "same_slot_frontrun_cluster", "classic_sandwich_detected"]
+    unexplained_bps: float
+    unexplained_usd: float
+    same_slot_pattern: Literal["no_pattern", "same_direction_cluster", "possible_sandwich"]
     rpc_verified_fee_lamports: Optional[int] = None
 
 
@@ -155,14 +155,14 @@ class AutopsySummaryResponse(BaseModel):
     weighted_avg_cost_bps: float
     cpmm_depth_share_usd: float
     latency_drift_share_usd: float
-    same_slot_mev_share_usd: float
-    sandwich_or_frontrun_hits: int
-    verdict: Literal[
-        "CLEAN_EXECUTION",
-        "THIN_POOL_OVERSIZED",
-        "LATENCY_CHASE_LEAK",
-        "HIGH_MEV_TARGETING_ROTATE_WALLET",
-    ]
+    unexplained_usd: float
+    pattern_count: int
+    pool_address: str
+    tape_start: Optional[str]
+    tape_end: Optional[str]
+    matched_count: int
+    unpriced_count: int
+    verdict: Literal["NO_MATCH","INSUFFICIENT_DATA","REVIEW_SLOT_PATTERN","NO_PATTERN_OBSERVED"]
     recommendation: str
     swaps: list[SwapAutopsyItem]
     provenance: list[DataProvenance]

@@ -192,30 +192,30 @@ async function runAutopsy() {
 
   const vc = document.getElementById("auVerdictCard");
   vc.className = "card p-5 border-l-4 " + (
-    res.verdict === "HIGH_MEV_TARGETING_ROTATE_WALLET"
+    res.verdict === "REVIEW_SLOT_PATTERN"
       ? "border-l-rose-500"
-      : res.verdict === "CLEAN_EXECUTION"
+      : res.verdict === "NO_PATTERN_OBSERVED"
       ? "border-l-emerald-500"
       : "border-l-amber-500"
   );
   document.getElementById("auVerdictTitle").textContent = res.verdict;
-  document.getElementById("auRecommendation").textContent = res.recommendation;
+  document.getElementById("auRecommendation").textContent = res.recommendation + " Pool " + shortAddr(res.pool_address) + " · " + (res.tape_start || "unknown") + " to " + (res.tape_end || "unknown") + " · matched " + res.matched_count + ", unpriced in sample " + res.unpriced_count;
   document.getElementById("auSummaryStats").innerHTML = `
     <div><div class="text-[11px] text-slate-400">Swaps Audited</div><div class="font-bold text-white">${res.analyzed_swaps_count}</div></div>
     <div><div class="text-[11px] text-slate-400">Swap Volume</div><div class="font-bold text-white">${fmtPlainUsd(res.total_volume_usd)}</div></div>
     <div><div class="text-[11px] text-slate-400">Hidden Cost</div><div class="font-bold text-amber-300">${fmtPlainUsd(res.total_hidden_cost_usd)} (${res.weighted_avg_cost_bps} bps)</div></div>
-    <div><div class="text-[11px] text-slate-400">MEV / Front-Run Hits</div><div class="font-bold ${res.sandwich_or_frontrun_hits > 0 ? "text-rose-400" : "text-emerald-300"}">${res.sandwich_or_frontrun_hits}</div></div>
+    <div><div class="text-[11px] text-slate-400">Pattern candidates</div><div class="font-bold ${res.pattern_count > 0 ? "text-rose-400" : "text-emerald-300"}">${res.pattern_count}</div></div>
   `;
 
-  const tot = Math.max(0.0001, res.cpmm_depth_share_usd + res.latency_drift_share_usd + res.same_slot_mev_share_usd);
+  const tot = Math.max(0.0001, res.cpmm_depth_share_usd + res.latency_drift_share_usd + res.unexplained_usd);
   const pDepth = ((res.cpmm_depth_share_usd / tot) * 100).toFixed(1);
   const pLat = ((res.latency_drift_share_usd / tot) * 100).toFixed(1);
-  const pMev = ((res.same_slot_mev_share_usd / tot) * 100).toFixed(1);
+  const pMev = ((res.unexplained_usd / tot) * 100).toFixed(1);
   document.getElementById("auStackedBar").innerHTML = `
     <div class="flex justify-between text-xs text-slate-300 mb-1 mono">
-      <span>1. Pure CPMM Depth: ${fmtPlainUsd(res.cpmm_depth_share_usd)} (${pDepth}%)</span>
+      <span>1. Modeled depth: ${fmtPlainUsd(res.cpmm_depth_share_usd)} (${pDepth}%)</span>
       <span>2. Slot Latency Drift: ${fmtPlainUsd(res.latency_drift_share_usd)} (${pLat}%)</span>
-      <span class="text-rose-300">3. Same-Slot MEV Excess: ${fmtPlainUsd(res.same_slot_mev_share_usd)} (${pMev}%)</span>
+      <span class="text-rose-300">3. Unexplained: ${fmtPlainUsd(res.unexplained_usd)} (${pMev}%)</span>
     </div>
     <div class="w-full h-3 bg-slate-900 rounded-full overflow-hidden flex">
       <div class="bg-emerald-500 h-full" style="width:${pDepth}%"></div>
@@ -227,11 +227,11 @@ async function runAutopsy() {
   document.getElementById("auSwapsBody").innerHTML = res.swaps
     .map((s) => {
       const pBadge =
-        s.same_slot_pattern === "classic_sandwich_detected"
-          ? '<span class="badge bg-rose-500/20 text-rose-300 border border-rose-500/40">SANDWICH</span>'
-          : s.same_slot_pattern === "same_slot_frontrun_cluster"
-          ? '<span class="badge bg-amber-500/20 text-amber-300 border border-amber-500/40">SAME-SLOT FRONTRUN</span>'
-          : '<span class="badge bg-slate-800 text-slate-400">clean_slot</span>';
+        s.same_slot_pattern === "possible_sandwich"
+          ? '<span class="badge bg-rose-500/20 text-rose-300 border border-rose-500/40">POSSIBLE SANDWICH</span>'
+          : s.same_slot_pattern === "same_direction_cluster"
+          ? '<span class="badge bg-amber-500/20 text-amber-300 border border-amber-500/40">SAME-DIRECTION CLUSTER</span>'
+          : '<span class="badge bg-slate-800 text-slate-400">no_pattern</span>';
       return `
         <tr>
           <td class="text-indigo-300">${s.slot}</td>
@@ -241,7 +241,7 @@ async function runAutopsy() {
           <td class="font-semibold text-white">${s.total_execution_cost_bps} bps</td>
           <td>${s.pure_cpmm_depth_impact_bps} bps</td>
           <td>${s.landing_latency_drift_bps} bps</td>
-          <td class="${s.same_slot_mev_excess_bps > 0 ? "text-rose-400 font-bold" : "text-slate-500"}">${s.same_slot_mev_excess_bps} bps</td>
+          <td class="${s.unexplained_bps > 0 ? "text-rose-400 font-bold" : "text-slate-500"}">${s.unexplained_bps} bps</td>
           <td>${pBadge}${s.rpc_verified_fee_lamports ? ` <span class="text-[10px] text-emerald-300">RPC:${s.rpc_verified_fee_lamports}L</span>` : ""}</td>
         </tr>`;
     })

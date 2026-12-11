@@ -216,13 +216,13 @@ def test_wallet_autopsy_detects_same_slot_sandwich_and_rpc_1lamport(tmp_path: Pa
     )
     assert res.analyzed_swaps_count == 1
     sw = res.swaps[0]
-    assert sw.same_slot_pattern == "classic_sandwich_detected"
-    assert sw.same_slot_mev_excess_bps > 100.0
+    assert sw.same_slot_pattern == "possible_sandwich"
+    assert sw.unexplained_bps > 100.0
     assert sw.rpc_verified_fee_lamports == 15750
     # 3-way cost components must sum exactly to total execution cost
-    parts_bps = sw.pure_cpmm_depth_impact_bps + sw.landing_latency_drift_bps + sw.same_slot_mev_excess_bps
+    parts_bps = sw.pure_cpmm_depth_impact_bps + sw.landing_latency_drift_bps + sw.unexplained_bps
     assert abs(sw.total_execution_cost_bps - parts_bps) <= 0.05
-    assert res.verdict == "HIGH_MEV_TARGETING_ROTATE_WALLET"
+    assert res.verdict == "REVIEW_SLOT_PATTERN"
 
 
 def test_cross_asset_capacity_rwa_vs_thin_meme(tmp_path: Path) -> None:
@@ -289,3 +289,19 @@ def test_fastapi_health_and_real_analyst_snapshot_e2e() -> None:
     names = [p["pool_name"] for p in cap["pools"]]
     assert any("USDY" in n for n in names)
 
+
+
+def test_filters_never_broaden_to_unrelated_swaps():
+    client = TestClient(app)
+    url = "/api/v1/autopsy/analyze"
+    sample = client.post(url,json={}).json()["swaps"][0]
+    for query in ({"wallet_address":"missing"}, {"tx_signature":"missing"},
+                  {"wallet_address":"wrong","tx_signature":sample["tx_signature"]}):
+        result = client.post(url,json=query).json()
+        assert result["verdict"] == "NO_MATCH"
+        assert result["matched_count"] == 0 and not result["swaps"]
+        assert result["pool_address"] and result["tape_start"] and result["tape_end"]
+
+
+def test_reference_never_uses_a_later_trade():
+    assert WalletExecutionAutopsy._lookup_reference_price([{"ts_unix":11,"fill_px":10}],[],1,10,0)==0

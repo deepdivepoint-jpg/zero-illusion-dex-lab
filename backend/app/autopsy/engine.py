@@ -74,15 +74,17 @@ class WalletExecutionAutopsy:
         for idx, tr in enumerate(reversed(trades_raw)):
             kind = "buy" if str(tr.get("kind", "buy")).lower() == "buy" else "sell"
             fill_px = _fnum(tr.get("price_to_in_usd") if kind == "buy" else tr.get("price_from_in_usd"), 0.0)
-            if fill_px <= 0:
-                fill_px = pool.base_token_price_usd
+            if fill_px <= 0 or not tr.get("tx_hash") or not tr.get("tx_from_address"):
+                continue
             vol_usd = _fnum(tr.get("volume_in_usd"), 0.0)
             slot = int(tr.get("block_number") or 0)
             ts_str = str(tr.get("block_timestamp") or "")
             ts_unix = _parse_iso_unix(ts_str)
+            if slot <= 0 or ts_unix <= 0 or vol_usd <= 0:
+                continue
             norm_trades.append(
                 {
-                    "tape_idx": idx,
+                    "tape_idx": len(norm_trades),
                     "tx_hash": str(tr.get("tx_hash") or f"slot_{slot}_{idx}"),
                     "wallet": str(tr.get("tx_from_address") or "unknown_wallet"),
                     "slot": slot,
@@ -100,16 +102,10 @@ class WalletExecutionAutopsy:
             by_slot.setdefault(nt["slot"], []).append(nt)
 
         # Filter target swaps
-        candidates = norm_trades
-        if req.tx_signature:
-            exact = [t for t in candidates if t["tx_hash"] == req.tx_signature]
-            if exact:
-                candidates = exact
-        elif req.wallet_address:
-            w_matches = [t for t in candidates if t["wallet"] == req.wallet_address]
-            if w_matches:
-                candidates = w_matches
-
+        candidates = [t for t in norm_trades
+                      if (req.tx_signature is None or t["tx_hash"] == req.tx_signature)
+                      and (req.wallet_address is None or t["wallet"] == req.wallet_address)]
+        times = [t["ts_str"] for t in norm_trades if t["ts_unix"]]
         # Take most meaningful recent swaps
         selected = sorted(candidates, key=lambda x: (x["ts_unix"], x["tape_idx"]), reverse=True)[: req.max_swaps]
         quote_reserve_usd = max(pool.reserve_in_usd * 0.5, 250.0)
@@ -122,7 +118,9 @@ class WalletExecutionAutopsy:
             vol_usd = max(target["vol_usd"], 0.01)
 
             # 1. Pre-signal reference price (from prior trade >= assumed_signal_lead_sec earlier or candle open)
-            ref_pre_px = self._lookup_reference_price(norm_trades, ohlcv, t_pos, target["ts_unix"] - req.assumed_signal_lead_sec, fill_px)
+            ref_pre_px = self._lookup_reference_price(norm_trades, ohlcv, t_pos, target["ts_unix"] - req.assumed_signal_lead_sec, 0.0)
+            if not ref_pre_px:
+                continue
             # 2. Pre-slot price (last trade strictly before this slot)
             pre_slot_px = self._lookup_pre_slot_price(norm_trades, t_pos, target["slot"], ref_pre_px)
 
@@ -153,15 +151,11 @@ class WalletExecutionAutopsy:
             earlier_wallets = {p["wallet"] for p in earlier_same_dir}
             later_wallets = {p["wallet"] for p in later_opp_dir}
             if earlier_wallets & later_wallets:
-                pattern = "classic_sandwich_detected"
+                pattern = "possible_sandwich"
             elif earlier_same_dir and residual_mev_frac > 0.0005:
-                pattern = "same_slot_frontrun_cluster"
+                pattern = "same_direction_cluster"
             else:
-                pattern = "clean_slot"
-                # Re-attribute benign residual micro-noise to depth impact if slot had zero front-runners
-                pure_depth_frac += residual_mev_frac
-                residual_mev_frac = 0.0
-
+                pattern = "no_pattern"
             items.append(
                 SwapAutopsyItem(
                     tx_signature=target["tx_hash"],
@@ -180,8 +174,8 @@ class WalletExecutionAutopsy:
                     pure_cpmm_depth_impact_usd=round(vol_usd * pure_depth_frac, 4),
                     landing_latency_drift_bps=round(latency_frac * 10_000.0, 2),
                     landing_latency_drift_usd=round(vol_usd * latency_frac, 4),
-                    same_slot_mev_excess_bps=round(residual_mev_frac * 10_000.0, 2),
-                    same_slot_mev_excess_usd=round(vol_usd * residual_mev_frac, 4),
+                    unexplained_bps=round(residual_mev_frac * 10_000.0, 2),
+                    unexplained_usd=round(vol_usd * residual_mev_frac, 4),
                     same_slot_pattern=pattern,
                     rpc_verified_fee_lamports=rpc_fee_by_sig.get(target["tx_hash"]),
                 )
@@ -191,32 +185,29 @@ class WalletExecutionAutopsy:
         tot_cost = sum(i.total_execution_cost_usd for i in items)
         depth_usd = sum(i.pure_cpmm_depth_impact_usd for i in items)
         lat_usd = sum(i.landing_latency_drift_usd for i in items)
-        mev_usd = sum(i.same_slot_mev_excess_usd for i in items)
-        mev_hits = sum(1 for i in items if i.same_slot_pattern != "clean_slot")
+        mev_usd = sum(i.unexplained_usd for i in items)
+        mev_hits = sum(1 for i in items if i.same_slot_pattern != "no_pattern")
         w_avg_bps = (tot_cost / max(tot_vol, 1e-6)) * 10_000.0
 
-        if len(items) > 0 and (mev_hits / len(items) >= 0.25 or (tot_cost > 0 and mev_usd / max(tot_cost, 1e-6) >= 0.35 and w_avg_bps >= 60.0)):
-            verdict = "HIGH_MEV_TARGETING_ROTATE_WALLET"
-            rec = "High same-slot sandwich/front-run leakage detected. Rotate execution wallet, tighten max_slippage_bps, and route via SWQoS/private landing."
-        elif w_avg_bps >= 120.0 and depth_usd >= max(lat_usd, mev_usd):
-            verdict = "THIN_POOL_OVERSIZED"
-            rec = "Clip size exceeds pool CPMM reserve capacity. Scale order size down using the Capacity Sizer ceiling."
-        elif w_avg_bps >= 80.0 and lat_usd > depth_usd:
-            verdict = "LATENCY_CHASE_LEAK"
-            rec = "Adverse drift happens before landing slot. Enforce strict max_valid_slot expiry guard (+2~4 slots) instead of chasing spikes."
+        if not candidates:
+            verdict, rec = "NO_MATCH", "No matching swaps on this pool tape. Check the pool, identifiers and coverage."
+        elif not items:
+            verdict, rec = "INSUFFICIENT_DATA", "No pre-signal reference. Execution quality is unknown."
+        elif mev_hits:
+            verdict, rec = "REVIEW_SLOT_PATTERN", "Tape order suggests a pattern. Check block order and flows before attributing any cost."
         else:
-            verdict = "CLEAN_EXECUTION"
-            rec = "Execution slippage is within normal CPMM reserve depth and pool fee bounds."
-
+            verdict, rec = "NO_PATTERN_OBSERVED", "No pattern in priced rows. Residual cost is unexplained."
         return AutopsySummaryResponse(
+            pool_address=pool.pool_address, tape_start=min(times,default=None), tape_end=max(times,default=None),
+            matched_count=len(candidates), unpriced_count=len(selected)-len(items),
             analyzed_swaps_count=len(items),
             total_volume_usd=round(tot_vol, 2),
             total_hidden_cost_usd=round(tot_cost, 4),
             weighted_avg_cost_bps=round(w_avg_bps, 2),
             cpmm_depth_share_usd=round(depth_usd, 4),
             latency_drift_share_usd=round(lat_usd, 4),
-            same_slot_mev_share_usd=round(mev_usd, 4),
-            sandwich_or_frontrun_hits=mev_hits,
+            unexplained_usd=round(mev_usd, 4),
+            pattern_count=mev_hits,
             verdict=verdict,
             recommendation=rec,
             swaps=items,
@@ -234,8 +225,6 @@ class WalletExecutionAutopsy:
         for k in range(t_pos - 1, -1, -1):
             if norm_trades[k]["ts_unix"] <= target_ts and norm_trades[k]["fill_px"] > 0:
                 return norm_trades[k]["fill_px"]
-        if t_pos > 0 and norm_trades[t_pos - 1]["fill_px"] > 0:
-            return norm_trades[t_pos - 1]["fill_px"]
         for c_ts, c_open, _, _, _, _ in reversed(ohlcv):
             if c_ts <= target_ts and c_open > 0:
                 return c_open
