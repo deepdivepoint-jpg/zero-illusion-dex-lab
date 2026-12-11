@@ -9,10 +9,21 @@ from fastapi.testclient import TestClient
 from app.autopsy.engine import CrossAssetCapacitySizer, WalletExecutionAutopsy
 from app.backtester.engine import ZeroIllusionBacktester
 from app.coingecko.client import CoinGeckoOnchainClient
+import pytest
 from app.main import app
 from app.models import AutopsyRequest, BacktestRequest, CapacityRequest, DataProvenance
 from app.solana_rpc.parser import SolanaRpcInspector
 
+
+@pytest.fixture(autouse=True)
+def isolated_test_data(monkeypatch,tmp_path):
+    # Synthetic unit data never enters the verified loader or any release capture.
+    from app.coingecko import client
+    original=client.load_verified
+    def load(path):
+        if path==tmp_path/"cohort.json":return json.loads(path.read_text())
+        return original(path)
+    monkeypatch.setattr(client,"load_verified",load)
 
 def _build_fixture_snapshot(tmp_path: Path) -> Path:
     """Create a realistic schema-accurate CoinGecko Onchain JSON:API test fixture for deterministic math assertions."""
@@ -21,7 +32,7 @@ def _build_fixture_snapshot(tmp_path: Path) -> Path:
         "endpoint_path": "/networks/solana/pools/test",
         "fetched_at_utc": "2026-12-10T10:00:00+00:00",
         "payload_sha256_16": "abcdef0123456789",
-        "synthetic": False,
+        "synthetic": True,
     }
 
     def make_pool(

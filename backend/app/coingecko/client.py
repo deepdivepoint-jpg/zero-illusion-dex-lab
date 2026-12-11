@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 import httpx
+from app.integrity import load_verified
 
 from app.models import DataProvenance, PoolSummary
 
@@ -174,10 +175,8 @@ class CoinGeckoOnchainClient:
     def load_verified_snapshot(self) -> dict[str, Any]:
         if self._snapshot_cache is None:
             if not self.snapshot_path.is_file():
-                return {"pools": {}, "cohort_feeds": {}}
-            self._snapshot_cache = json.loads(
-                self.snapshot_path.read_text(encoding="utf-8")
-            )
+                raise FileNotFoundError("Missing cohort")
+            self._snapshot_cache=load_verified(self.snapshot_path)
         return self._snapshot_cache
 
     def _get_cached(self, path: str) -> Optional[tuple[dict[str, Any], DataProvenance]]:

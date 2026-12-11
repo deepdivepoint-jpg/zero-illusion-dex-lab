@@ -65,7 +65,7 @@ def main() -> int:
                 "provenance": {
                     "source_tier": tier,
                     "endpoint_path": path,
-                    "fetched_at_utc": now_iso,
+                    "fetched_at_utc": datetime.now(timezone.utc).isoformat(),
                     "payload_sha256_16": sha16(payload),
                     "synthetic": False,
                 },
@@ -194,7 +194,7 @@ def main() -> int:
                         "rpc_method": "getTransaction(jsonParsed)",
                         "tx_signature": sample_tx_sig,
                         "pool_address": sample_tx_pool,
-                        "fetched_at_utc": now_iso,
+                        "fetched_at_utc": datetime.now(timezone.utc).isoformat(),
                         "payload_sha256_16": sha16(rpc_json["result"]),
                         "synthetic": False,
                     },
@@ -204,6 +204,7 @@ def main() -> int:
             print(f"  WARN Solana RPC capture: {exc}")
 
     master = {
+        "synthetic": False,
         "schema_version": 1,
         "captured_at_utc": now_iso,
         "source_tier": tier,
@@ -219,7 +220,11 @@ def main() -> int:
     }
     master["bundle_sha256_16"] = sha16(master)
     out_file = OUT_DIR / "solana_longtail_verified_cohort.json"
-    out_file.write_text(json.dumps(master, separators=(",", ":")), encoding="utf-8")
+    import tempfile
+    with tempfile.NamedTemporaryFile(dir=out_file.parent,delete=False) as handle:
+        pending=Path(handle.name)
+    pending.write_text(json.dumps(master, separators=(",", ":")), encoding="utf-8")
+    pending.replace(out_file)
     print(f"[4/4] Saved verified snapshot: {out_file} ({out_file.stat().st_size / 1024:.1f} KB, pools={len(pool_bundles)}, tier={tier})")
     return 0
 
