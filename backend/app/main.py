@@ -1,4 +1,4 @@
-"""FastAPI Server for ZeroIllusion DEX Lab (Track: Trading & Financial Markets with CoinGecko Data)."""
+"""FastAPI Server for ZeroIllusion DEX Lab v0.3.0 (Track: Trading & Financial Markets with CoinGecko Data)."""
 
 from __future__ import annotations
 
@@ -8,9 +8,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.autopsy.engine import CrossAssetCapacitySizer, WalletExecutionAutopsy
+from app.autopsy.engine import (
+    CrossAssetCapacitySizer,
+    RwaSessionSizeAnalyzer,
+    WalletExecutionAutopsy,
+)
 from app.backtester.engine import ZeroIllusionBacktester
 from app.coingecko.client import CoinGeckoOnchainClient
+from app.execution_guard.engine import PreSignExecutionGuard
 from app.models import (
     AutopsyRequest,
     AutopsySummaryResponse,
@@ -18,14 +23,21 @@ from app.models import (
     BacktestRequest,
     CapacityCompareResponse,
     CapacityRequest,
+    ExecutionGuardReceiptResponse,
+    ExecutionGuardRequest,
+    LedgerReceiptRequest,
+    LedgerReceiptResponse,
     PoolSummary,
+    RwaAssetProfile,
+    RwaSessionSizeRequest,
+    RwaSessionSizeResponse,
 )
 from app.solana_rpc.parser import SolanaRpcInspector
 
 app = FastAPI(
     title="ZeroIllusion DEX Lab API",
-    version="0.2.0",
-    description="Selected-pool stress replay, swap tape analysis, and cross-asset capacity sizer powered by CoinGecko Onchain API.",
+    version="0.3.0",
+    description="1-lamport Solana v1 ledger receipts, pre-sign hard-floor veto guard, RWA session×size execution curves, and 16-coalition Shapley stress replay powered by CoinGecko Onchain API.",
 )
 
 app.add_middleware(
@@ -37,6 +49,8 @@ rpc_inspector = SolanaRpcInspector()
 backtester = ZeroIllusionBacktester(cg_client)
 autopsy_engine = WalletExecutionAutopsy(cg_client, rpc_inspector)
 capacity_sizer = CrossAssetCapacitySizer(cg_client, rpc_inspector)
+rwa_analyzer = RwaSessionSizeAnalyzer(cg_client)
+execution_guard = PreSignExecutionGuard()
 
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
@@ -53,13 +67,19 @@ def serve_terminal_ui() -> FileResponse:
 def get_health(check_live_rpc: bool = Query(default=False)) -> dict:
     snap = cg_client.load_verified_snapshot()
     slot = rpc_inspector.get_current_slot() if check_live_rpc else None
+    rwa_profiles, _ = cg_client.get_rwa_verified_pools()
     return {
         "status": "ok",
         "service": "zero-illusion-dex-lab",
+        "version": "0.3.0",
         "active_coingecko_tier": cg_client.active_tier,
         "analyst_pro_key_configured": bool(cg_client.pro_api_key),
         "verified_snapshot_loaded": bool(snap.get("pools")),
         "verified_snapshot_pool_count": len(snap.get("pools") or {}),
+        "verified_v1_rpc_envelopes_count": len(
+            snap.get("mainnet_v1_rpc_envelopes") or {}
+        ),
+        "verified_rwa_mints_count": len(rwa_profiles),
         "verified_snapshot_sha256_16": snap.get("bundle_sha256_16"),
         "verified_snapshot_captured_at_utc": snap.get("captured_at_utc"),
         "current_solana_slot": slot,
@@ -74,6 +94,47 @@ def get_cohort(prefer_live: bool = Query(default=False)) -> list[PoolSummary]:
         raise HTTPException(
             status_code=502,
             detail="Request failed. Check inputs, mode and data availability.",
+        ) from exc
+
+
+@app.post("/api/v1/autopsy/ledger-receipt", response_model=LedgerReceiptResponse)
+def verify_ledger_receipt(req: LedgerReceiptRequest) -> LedgerReceiptResponse:
+    try:
+        return rpc_inspector.build_ledger_receipt(req)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Ledger receipt lookup failed. Check tx_signature and mode.",
+        ) from exc
+
+
+@app.post("/api/v1/guard/evaluate", response_model=ExecutionGuardReceiptResponse)
+def evaluate_presign_guard(
+    req: ExecutionGuardRequest,
+) -> ExecutionGuardReceiptResponse:
+    try:
+        return execution_guard.evaluate(req)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Pre-sign guard evaluation failed. Check integer parameters.",
+        ) from exc
+
+
+@app.get("/api/v1/rwa/assets", response_model=list[RwaAssetProfile])
+def list_rwa_assets() -> list[RwaAssetProfile]:
+    profiles, _ = cg_client.get_rwa_verified_pools()
+    return profiles
+
+
+@app.post("/api/v1/rwa/session-size", response_model=RwaSessionSizeResponse)
+def evaluate_rwa_session_size(req: RwaSessionSizeRequest) -> RwaSessionSizeResponse:
+    try:
+        return rwa_analyzer.evaluate(req)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="RWA session×size evaluation failed. Check inputs.",
         ) from exc
 
 
@@ -128,6 +189,10 @@ def get_snapshot_provenance() -> dict:
                 "payload_sha256_16"
             ),
         }
+    v1_meta = {
+        sig: (entry.get("provenance") or {})
+        for sig, entry in (snap.get("mainnet_v1_rpc_envelopes") or {}).items()
+    }
     return {
         "bundle_sha256_16": snap.get("bundle_sha256_16"),
         "captured_at_utc": snap.get("captured_at_utc"),
@@ -135,6 +200,10 @@ def get_snapshot_provenance() -> dict:
         "synthetic": snap.get("synthetic"),
         "pools": pools_meta,
         "sample_solana_rpc_tx": (snap.get("sample_solana_rpc_tx") or {}).get(
+            "provenance"
+        ),
+        "mainnet_v1_rpc_envelopes": v1_meta,
+        "rwa_verified_usdc_pools": (snap.get("rwa_verified_usdc_pools") or {}).get(
             "provenance"
         ),
     }

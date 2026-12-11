@@ -1,4 +1,4 @@
-"""ZeroIllusion DEX Lab — Pydantic v2 schemas with 100% traceable CoinGecko & Solana provenance."""
+"""ZeroIllusion DEX Lab v0.3.0 — Pydantic v2 schemas with 100% traceable CoinGecko & Solana provenance."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 class DataProvenance(BaseModel):
     source_tier: str = Field(
         ...,
-        description="coingecko_analyst_pro | coingecko_demo | coingecko_onchain_public_v2 | verified_snapshot | solana_mainnet_rpc",
+        description="coingecko_analyst_pro | coingecko_demo | coingecko_onchain_public_v2 | verified_snapshot | solana_mainnet_rpc | solana_mainnet_dex_pairs",
     )
     endpoint_path: str
     fetched_at_utc: str
@@ -83,6 +83,7 @@ class BacktestRequest(BaseModel, allow_inf_nan=False):
     )
     priority_fee_usd: float = Field(default=0.12, ge=0.0, le=20.0)
     failed_tx_rate_pct: float = Field(default=6.0, ge=0.0, le=50.0)
+    bootstrap_block_len: float = Field(default=4.0, ge=1.0, le=30.0)
     prefer_live_api: bool = Field(
         default=False,
         description="Query live CoinGecko API when true; use verified snapshots + cache by default for instant response.",
@@ -102,6 +103,8 @@ class StrategyTrackMetrics(BaseModel):
     unreset_continuous_max_dd_usd: float
     unreset_continuous_max_dd_pct: float
     ruin_probability_pct: float
+    ruin_mc_upper_95_pct: float = 2.95
+    bootstrap_block_sensitivity_pct: dict[str, float] = Field(default_factory=dict)
     dead_pool_entries: int
     total_slippage_and_fee_drag_usd: float
 
@@ -114,6 +117,22 @@ class IllusionDecomposition(BaseModel):
     landing_latency_gap_usd: float
     cpmm_depth_slippage_gap_usd: float
     fee_and_failed_tx_gap_usd: float
+
+
+class Shapley4Decomposition(BaseModel):
+    """Exact 4-switch 16-coalition Shapley attribution under fixed capital & opportunity calendar."""
+
+    baseline_no_realism_pnl_usd: float
+    full_realism_pnl_usd: float
+    total_realism_gap_usd: float
+    dead_pool_expansion_shapley_usd: float
+    slot_landing_delay_shapley_usd: float
+    pool_depth_impact_shapley_usd: float
+    fees_and_failed_tx_shapley_usd: float
+    shapley_sum_check_usd: float
+    identity_residual_usd: float
+    reserve_guard_policy_effect_usd: float
+    coalition_pnls_16: dict[str, float]
 
 
 class TradeAuditRow(BaseModel):
@@ -145,8 +164,100 @@ class BacktestCompareResponse(BaseModel):
     naive_metrics: StrategyTrackMetrics
     reality_metrics: StrategyTrackMetrics
     illusion_decomposition: IllusionDecomposition
+    shapley_4factor: Optional[Shapley4Decomposition] = None
     sample_trades: list[TradeAuditRow]
     provenance: list[DataProvenance]
+
+
+class TokenDeltaItem(BaseModel):
+    mint: str
+    raw_delta: int
+    decimals: int
+    ui_delta: float
+
+
+class RouteTransferLeg(BaseModel):
+    program_id: str
+    mint: str
+    raw_amount: int
+    decimals: int
+    ui_amount: float
+    source: str
+    destination: str
+
+
+class IntermediateRehopWarning(BaseModel):
+    mint: str
+    hop_transfer_count: int
+    single_hop_raw_amount: int
+    gross_routed_raw_amount: int
+    owner_net_raw_delta: int
+    accounting_treatment: str
+
+
+class TcaWaterfall6Stage(BaseModel):
+    """6-stage atomic output waterfall. Unobserved decision/counterfactual benchmarks remain None."""
+
+    decision_quote_available: bool = False
+    counterfactual_replay_available: bool = False
+    market_drift_raw: Optional[int] = None
+    venue_basis_raw: Optional[int] = None
+    pure_depth_impact_raw: Optional[int] = None
+    swap_fee_raw: Optional[int] = None
+    suspect_flow_increment_raw: Optional[int] = None
+    unexplained_residual_raw: Optional[int] = None
+
+
+class LedgerReceiptRequest(BaseModel):
+    tx_signature: str = Field(
+        default="63BJMpiyLrNKF6jFjtGb6XtrhfDGrUPPVmQv8T4J4ALMpwpvQtPzKAWzuZs2hiXWn6ZdXFBJ2N4GLHtWvee4peVJ",
+        description="Solana mainnet transaction signature (supports v0/v1 finalized envelopes).",
+    )
+    decision_benchmark_out_raw: Optional[int] = Field(
+        default=None,
+        description="Optional opt-in client decision benchmark in output atomic units; None for historical ledger lookups.",
+    )
+    prefer_live_api: bool = False
+
+
+class LedgerReceiptResponse(BaseModel):
+    tx_signature: str
+    slot: int
+    transaction_index: Optional[int] = None
+    tx_version: str
+    block_time: int
+    status: Literal["Succeeded", "FailedOnChain"]
+    err_detail: Optional[str] = None
+    fee_payer_wallet: str
+    fee_lamports: int
+    fee_payer_sol_delta_lamports: int
+    changed_lamport_accounts_count: int
+    sum_account_lamport_deltas: int
+    native_residual_lamports: int
+    fill_recognized: bool
+    owner_net_token_deltas: list[TokenDeltaItem]
+    route_transfer_legs: list[RouteTransferLeg]
+    intermediate_rehops: list[IntermediateRehopWarning]
+    referenced_pools: list[str]
+    compute_units_consumed: Optional[int] = None
+    tca_waterfall: TcaWaterfall6Stage
+    accounting_verdict: str
+    provenance: DataProvenance
+
+
+class TapeProxyDepthEstimate(BaseModel):
+    estimator_grade: Literal["TapeProxy", "Inconclusive"]
+    independent_slots: int
+    buy_obs_count: int
+    sell_obs_count: int
+    buy_effective_depth_usd: Optional[float] = None
+    buy_depth_ci90_low_usd: Optional[float] = None
+    buy_depth_ci90_high_usd: Optional[float] = None
+    sell_effective_depth_usd: Optional[float] = None
+    sell_depth_ci90_low_usd: Optional[float] = None
+    sell_depth_ci90_high_usd: Optional[float] = None
+    downside_asymmetry_ratio: Optional[float] = None
+    note: str
 
 
 class AutopsyRequest(BaseModel):
@@ -155,11 +266,11 @@ class AutopsyRequest(BaseModel):
     )
     wallet_address: Optional[str] = Field(
         default=None,
-        description="Optional trader wallet address to filter on the selected pool tape.",
+        description="Optional trader wallet address (joins wallet -> signature -> pool directly when pool omitted).",
     )
     tx_signature: Optional[str] = Field(
         default=None,
-        description="Optional specific Solana swap transaction signature for 1-lamport RPC autopsy.",
+        description="Optional specific Solana swap transaction signature for 1-lamport v1 RPC autopsy.",
     )
     max_swaps: int = Field(default=25, ge=1, le=100)
     assumed_signal_lead_sec: int = Field(default=1, ge=0, le=15)
@@ -177,6 +288,8 @@ class SwapAutopsyItem(BaseModel):
     volume_usd: float
     fill_price_usd: float
     reference_pre_price_usd: float
+    signed_log_cost_bps: Optional[float] = None
+    decision_quote_status: str = "TapePriorTradeProxy"
     total_execution_cost_bps: float
     total_execution_cost_usd: float
     pure_cpmm_depth_impact_bps: float
@@ -201,15 +314,189 @@ class AutopsySummaryResponse(BaseModel):
     unexplained_usd: float
     pattern_count: int
     pool_address: str
+    join_mode: str = "pool_tape_direct"
     tape_start: Optional[str]
     tape_end: Optional[str]
     matched_count: int
     unpriced_count: int
     verdict: Literal[
-        "NO_MATCH", "INSUFFICIENT_DATA", "REVIEW_SLOT_PATTERN", "NO_PATTERN_OBSERVED"
+        "NO_MATCH",
+        "INSUFFICIENT_DATA",
+        "REVIEW_SLOT_PATTERN",
+        "NO_PATTERN_OBSERVED",
+        "FAILED_ON_CHAIN_FEE_ONLY",
+        "LEDGER_RECONCILED_NO_TAPE_ROW",
     ]
     recommendation: str
+    tape_proxy_depth: Optional[TapeProxyDepthEstimate] = None
+    ledger_receipt: Optional[LedgerReceiptResponse] = None
     swaps: list[SwapAutopsyItem]
+    provenance: list[DataProvenance]
+
+
+class ExecutionGuardRequest(BaseModel, allow_inf_nan=False):
+    preset_scenario: Optional[
+        Literal[
+            "nvdax_1000_veto_insufficient_buffer",
+            "nvdax_250_pass_regular",
+            "nvdax_stale_slot_veto",
+            "nvdax_unverified_quote_slot_veto",
+            "custom",
+        ]
+    ] = None
+    pair_label: str = "NVDAx / USDC"
+    input_mint: str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    output_mint: str = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh"
+    amount_in_raw: int = Field(default=1_000_000_000, gt=0)
+    benchmark_out_raw: int = Field(default=1_000_000, gt=0)
+    max_all_in_loss_bps: int = Field(default=100, ge=0, le=5000)
+    external_cost_out_raw: int = Field(default=1_000, ge=0)
+    quoted_out_raw: int = Field(default=995_000, gt=0)
+    required_tail_buffer_bps: int = Field(default=55, ge=0, le=5000)
+    user_slippage_cap_bps: int = Field(default=75, ge=0, le=5000)
+    built_min_out_raw: Optional[int] = Field(default=None, ge=0)
+    simulated_user_out_raw: Optional[int] = Field(default=994_200, ge=0)
+    quote_slot: int = Field(default=480036557, ge=0)
+    sim_slot: int = Field(default=480036558, ge=0)
+    now_slot: int = Field(default=480036559, ge=0)
+    ttl_slots: int = Field(default=4, ge=1, le=150)
+    now_block_height: int = Field(default=442100120, ge=0)
+    last_valid_block_height: int = Field(default=442100250, ge=0)
+    margin_blocks: int = Field(default=15, ge=1, le=300)
+    sim_ok: bool = True
+    instruction_policy_ok: bool = True
+    same_message: bool = True
+    quote_state_slot_verified: bool = True
+
+
+class ExecutionGuardReceiptResponse(BaseModel):
+    policy_version: str = "zero-illusion-presign-v0.3"
+    pair_label: str
+    input_mint: str
+    output_mint: str
+    amount_in_raw: int
+    benchmark_out_raw: int
+    max_all_in_loss_bps: int
+    external_cost_out_raw: int
+    hard_min_out_raw: int
+    quoted_out_raw: int
+    remaining_slippage_budget_bps: int
+    required_tail_buffer_bps: int
+    user_slippage_cap_bps: int
+    allocated_slippage_bps: Optional[int]
+    built_min_out_raw: int
+    simulated_user_out_raw: Optional[int]
+    quote_slot: int
+    sim_slot: int
+    now_slot: int
+    ttl_slots: int
+    now_block_height: int
+    last_valid_block_height: int
+    margin_blocks: int
+    verdict: Literal[
+        "PASS_PRE_SIGN",
+        "VETO_QUOTE_BELOW_HARD_FLOOR",
+        "VETO_INSUFFICIENT_SLIPPAGE_BUFFER",
+        "VETO_UNVERIFIED_OR_STALE_SLOT",
+        "VETO_SIMULATION_OR_POLICY_FAIL",
+    ]
+    pass_all_checks: bool
+    signature_requested: bool = False
+    broadcast_performed: bool = False
+    message_sha256_16: str
+    failed_reasons: list[str]
+    checks: dict[str, bool]
+    explanation: str
+
+
+class RwaMarketClocks(BaseModel):
+    underlying_market_session: Literal[
+        "regular_open",
+        "extended_hours",
+        "weekend_or_holiday_closed",
+        "issuer_accrual_continuous",
+        "spot_bullion_otc_window",
+    ]
+    issuer_issue_redeem_window: Literal[
+        "eligible_primary_open", "closed_or_kyc_restricted"
+    ]
+    dex_available: bool = True
+    reference_kind: str
+    coingecko_rwa_chart_is_independent_nav: bool = False
+
+
+class RwaSizeExecutionPoint(BaseModel):
+    order_size_usd: float
+    buy_exec_unit_price_usd: float
+    sell_exec_unit_price_usd: float
+    sell_net_proceeds_usd: float
+    buy_impact_plus_fee_bps: float
+    sell_impact_plus_fee_bps: float
+    sale_vs_reference_bps: float
+    within_loss_budget: bool
+    presign_action: Literal["ALLOW_BUILD_CANDIDATE", "VETO_EXCEEDS_LOSS_BUDGET"]
+
+
+class RwaAssetProfile(BaseModel):
+    symbol: str
+    mint: str
+    primary_usdc_pool: str
+    venue: str
+    underlying_description: str
+    h24_buys: int
+    h24_sells: int
+    alternative_usdc_pools: int
+
+
+class RwaSessionSizeRequest(BaseModel, allow_inf_nan=False):
+    symbol: Literal["NVDAx", "AAPLx", "TSLAx", "SPYx", "GLDx", "USDY", "PAXG"] = "NVDAx"
+    session: Literal["regular_open", "weekend_closed"] = "regular_open"
+    highlight_order_usd: float = Field(default=1000.0, ge=10.0, le=100_000.0)
+    max_all_in_loss_bps: int = Field(default=100, ge=10, le=2000)
+    ui_multiplier: float = Field(default=1.0, gt=0.01, le=100.0)
+    corporate_action_synced: bool = True
+    weekend_depth_retention_ratio: float = Field(
+        default=0.28,
+        ge=0.05,
+        le=1.0,
+        description="Scenario depth ratio K_sell vs regular session (policy warning when K_sell < 0.30).",
+    )
+    order_sizes_usd: list[Annotated[float, Field(gt=0, le=1e7)]] = Field(
+        default_factory=lambda: [25.0, 100.0, 250.0, 1000.0, 2500.0, 10000.0]
+    )
+
+
+class RwaSessionSizeResponse(BaseModel):
+    symbol: str
+    mint: str
+    pool_address: str
+    venue: str
+    clocks: RwaMarketClocks
+    ui_multiplier: float
+    corporate_action_status: Literal["Synced", "CorporateActionPending"]
+    reference_unit_price_usd: float
+    dex_mid_price_usd: float
+    basis_label: Literal[
+        "share_price_basis",
+        "etf_market_basis",
+        "last_close_divergence",
+        "issuer_accrual_basis",
+        "bullion_spot_basis",
+        "corporate_action_pending",
+    ]
+    live_nav_premium_bps: Optional[float]
+    displayed_divergence_bps: float
+    execution_classification: Literal[
+        "Executable against live reference",
+        "Non-executable basis (reference closed or primary redemption gated)",
+        "Blocked: CorporateActionPending",
+    ]
+    weekend_liquidity_warning: bool
+    depth_source_note: str
+    highlight_order_usd: float
+    highlight_regular_sale_proceeds_usd: float
+    highlight_selected_session_sale_proceeds_usd: float
+    size_curve: list[RwaSizeExecutionPoint]
     provenance: list[DataProvenance]
 
 
@@ -253,6 +540,7 @@ class PoolCapacityCurve(BaseModel):
     optimal_clip_usd: float
     max_net_profit_per_trade_usd: float
     breakeven_capacity_ceiling_usd: float
+    contiguous_cost_ceiling_100bps_usd: float = 0.0
     recommended_max_slippage_guard_bps: int
     curve: list[CapacityPoint]
 

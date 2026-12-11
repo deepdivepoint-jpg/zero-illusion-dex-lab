@@ -214,7 +214,11 @@ def main() -> int:
                     "method": "getTransaction",
                     "params": [
                         sample_tx_sig,
-                        {"encoding": "jsonParsed", "maxSupportedTransactionVersion": 0},
+                        {
+                            "encoding": "jsonParsed",
+                            "maxSupportedTransactionVersion": 1,
+                            "commitment": "finalized",
+                        },
                     ],
                 },
                 timeout=15.0,

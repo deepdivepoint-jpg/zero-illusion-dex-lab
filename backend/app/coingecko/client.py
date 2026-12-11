@@ -10,10 +10,11 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import quote
 import httpx
 from app.integrity import load_verified
 
-from app.models import DataProvenance, PoolSummary
+from app.models import DataProvenance, PoolSummary, RwaAssetProfile
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_SNAPSHOT_PATH = (
@@ -54,6 +55,7 @@ KNOWN_RWA_KEYWORDS = (
     "nvdax",
     "tslax",
     "spyx",
+    "gldx",
     "ondo",
     "buidl",
     "xaut",
@@ -63,6 +65,16 @@ KNOWN_MAJOR_MINTS = {
     "So11111111111111111111111111111111111111112",
     "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
     "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+}
+
+RWA_UNDERLYING_DESCRIPTIONS = {
+    "AAPLx": "Apple Inc. equity tracker (xStocks) · benchmarked to contemporaneous AAPL bid/ask & multiplier",
+    "NVDAx": "NVIDIA Corp. equity tracker (xStocks) · benchmarked to contemporaneous NVDA bid/ask & multiplier",
+    "TSLAx": "Tesla Inc. equity tracker (xStocks) · benchmarked to contemporaneous TSLA bid/ask & multiplier",
+    "SPYx": "SPDR S&P 500 ETF Trust tracker (xStocks) · SPY ETF spot (distinct from SPX index)",
+    "GLDx": "SPDR Gold Shares ETF tracker (xStocks) · GLD ETF spot (distinct from 1 oz bullion)",
+    "USDY": "Ondo yield-bearing short-term US Treasuries token · continuous issuer price (not $1.00 peg)",
+    "PAXG": "Paxos native Solana gold token · 1 fine troy oz London Good Delivery gold bullion",
 }
 
 
@@ -134,7 +146,7 @@ class CoinGeckoOnchainClient:
                 {
                     "Accept": "application/json",
                     "x-cg-pro-api-key": self.pro_api_key,
-                    "User-Agent": "ZeroIllusionDexLab/0.1",
+                    "User-Agent": "ZeroIllusionDexLab/0.3",
                 },
                 0.15,
             )
@@ -144,13 +156,13 @@ class CoinGeckoOnchainClient:
                 {
                     "Accept": "application/json",
                     "x-cg-demo-api-key": self.demo_api_key,
-                    "User-Agent": "ZeroIllusionDexLab/0.1",
+                    "User-Agent": "ZeroIllusionDexLab/0.3",
                 },
                 1.2,
             )
         return (
             "https://api.geckoterminal.com/api/v2",
-            {"Accept": "application/json", "User-Agent": "ZeroIllusionDexLab/0.1"},
+            {"Accept": "application/json", "User-Agent": "ZeroIllusionDexLab/0.3"},
             2.1,
         )
 
@@ -403,7 +415,6 @@ class CoinGeckoOnchainClient:
     def get_cohort_pools(self, prefer_live: bool = False) -> list[PoolSummary]:
         """Return Solana long-tail cohort explicitly containing active, distressed, dead, and RWA/reference pools."""
         if prefer_live and self.pro_api_key:
-            # Analyst Pro exclusive /pools/megafilter
             payload, prov = self.request_json(
                 "/pools/megafilter?page=1&networks=solana&dexes=pumpswap,raydium,meteora",
                 prefer_live=True,
@@ -426,7 +437,6 @@ class CoinGeckoOnchainClient:
                 out.append(self.parse_pool_item(detail["payload"]["data"], prov))
             return out
 
-        # Live Demo/Public fallback: merge trending + new_pools so both survivors & freshly collapsing pools appear
         seen: set[str] = set()
         merged: list[PoolSummary] = []
         for path in (
@@ -466,7 +476,6 @@ class CoinGeckoOnchainClient:
                 raw = ((payload.get("data") or {}).get("attributes") or {}).get(
                     "ohlcv_list"
                 ) or []
-                # Only use 1s candles if enough bars exist or caller requested short horizon; otherwise fall through to 1m
                 if len(raw) >= 20 and prov.candle_resolution_sec in (None, 1):
                     candles = sorted(
                         [
@@ -524,3 +533,135 @@ class CoinGeckoOnchainClient:
             attrs = item.get("attributes") or {}
             rows.append(attrs)
         return rows, prov
+
+    def get_pool_trades_range(
+        self,
+        pool_address: str,
+        from_ts: Optional[int] = None,
+        to_ts: Optional[int] = None,
+        max_pages: int = 2,
+        prefer_live: bool = False,
+    ) -> tuple[list[dict[str, Any]], list[DataProvenance]]:
+        """Analyst `/pools/{pool_address}/trades/range` with cursor pagination; falls back to snapshot tape."""
+        if (
+            prefer_live
+            and self.pro_api_key
+            and from_ts is not None
+            and to_ts is not None
+        ):
+            rows: list[dict[str, Any]] = []
+            provs: list[DataProvenance] = []
+            cursor: Optional[str] = None
+            for _ in range(max(1, max_pages)):
+                q = f"/networks/solana/pools/{pool_address}/trades/range?from_timestamp={int(from_ts)}&to_timestamp={int(to_ts)}&per_page=300&include_anomalous=true"
+                if cursor:
+                    q += f"&cursor={quote(cursor)}"
+                payload, prov = self.request_json(q, prefer_live=True)
+                provs.append(prov)
+                for item in payload.get("data", []):
+                    rows.append(item.get("attributes") or {})
+                cursor = (payload.get("meta") or {}).get("next_cursor")
+                if not cursor:
+                    break
+            return rows, provs
+
+        rows, prov = self.get_pool_trades(pool_address, prefer_live=prefer_live)
+        if from_ts is not None or to_ts is not None:
+            filtered = []
+            for tr in rows:
+                ts_raw = tr.get("block_timestamp")
+                if not ts_raw:
+                    continue
+                try:
+                    unix = int(
+                        datetime.fromisoformat(
+                            str(ts_raw).replace("Z", "+00:00")
+                        ).timestamp()
+                    )
+                except Exception:
+                    continue
+                if (from_ts is None or unix >= from_ts) and (
+                    to_ts is None or unix <= to_ts
+                ):
+                    filtered.append(tr)
+            return filtered, [prov]
+        return rows, [prov]
+
+    def get_wallet_trades(
+        self,
+        wallet_address: str,
+        prefer_live: bool = False,
+    ) -> tuple[list[dict[str, Any]], list[DataProvenance]]:
+        """Direct `wallet -> signature -> pool` discovery via Analyst `/wallets/{address}/trades` or snapshot index."""
+        if prefer_live and self.pro_api_key:
+            path = f"/networks/solana/wallets/{wallet_address}/trades?trading_period=7d&per_page=100"
+            payload, prov = self.request_json(path, prefer_live=True)
+            rows = []
+            for item in payload.get("data", []):
+                attrs = dict(item.get("attributes") or {})
+                rels = item.get("relationships") or {}
+                pool_id = ((rels.get("pool") or {}).get("data") or {}).get("id", "")
+                if not attrs.get("pool_address") and pool_id:
+                    attrs["pool_address"] = pool_id.replace("solana_", "")
+                rows.append(attrs)
+            return rows, [prov]
+
+        snap = self.load_verified_snapshot()
+        matched_rows: list[dict[str, Any]] = []
+        provs: list[DataProvenance] = []
+        for addr, bundle in (snap.get("pools") or {}).items():
+            tr_bundle = bundle.get("trades")
+            if not tr_bundle:
+                continue
+            pool_hits = []
+            for item in (tr_bundle.get("payload") or {}).get("data", []):
+                attrs = item.get("attributes") or {}
+                if attrs.get("tx_from_address") == wallet_address:
+                    enriched = dict(attrs)
+                    enriched["pool_address"] = addr
+                    pool_hits.append(enriched)
+            if pool_hits:
+                matched_rows.extend(pool_hits)
+                provs.append(
+                    DataProvenance(
+                        **{
+                            **tr_bundle["provenance"],
+                            "source_tier": "verified_snapshot",
+                            "is_cached": True,
+                        }
+                    )
+                )
+        return matched_rows, provs
+
+    def get_rwa_verified_pools(
+        self,
+    ) -> tuple[list[RwaAssetProfile], Optional[DataProvenance]]:
+        snap = self.load_verified_snapshot()
+        rwa_bundle = snap.get("rwa_verified_usdc_pools")
+        if not rwa_bundle:
+            return [], None
+        prov = DataProvenance(
+            **{
+                **rwa_bundle["provenance"],
+                "is_cached": True,
+            }
+        )
+        items: list[RwaAssetProfile] = []
+        for entry in (rwa_bundle.get("payload") or {}).get("pool_activity", []):
+            sym = str(entry.get("sym") or "")
+            h24 = entry.get("h24") or {}
+            items.append(
+                RwaAssetProfile(
+                    symbol=sym,
+                    mint=str(entry.get("mint") or ""),
+                    primary_usdc_pool=str(entry.get("pool") or ""),
+                    venue=str(entry.get("venue") or ""),
+                    underlying_description=RWA_UNDERLYING_DESCRIPTIONS.get(
+                        sym, f"{sym} tokenized RWA"
+                    ),
+                    h24_buys=_inum(h24.get("buys"), 0),
+                    h24_sells=_inum(h24.get("sells"), 0),
+                    alternative_usdc_pools=_inum(entry.get("alternatives"), 0),
+                )
+            )
+        return items, prov

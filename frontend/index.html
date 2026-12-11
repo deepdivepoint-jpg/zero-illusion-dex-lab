@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZeroIllusion DEX Lab — Solana Long-Tail Backtester &amp; Execution Autopsy</title>
+  <title>ZeroIllusion DEX Lab v0.3 — Solana v1 Ledger Receipt, RWA Session×Size &amp; Pre-Sign Veto</title>
   <link rel="stylesheet" href="/static/terminal.css" />
   <style>
     :root {
@@ -77,10 +77,10 @@
         <div class="w-9 h-9 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold mono">0I</div>
         <div>
           <div class="flex items-center gap-2">
-            <h1 class="text-base font-bold tracking-tight text-white">ZeroIllusion DEX Lab</h1>
-            <span class="badge bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">CoinGecko Onchain API × Solana</span>
+            <h1 class="text-base font-bold tracking-tight text-white">ZeroIllusion DEX Lab <span class="mono text-xs text-emerald-400">v0.3</span></h1>
+            <span class="badge bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">CoinGecko Onchain API × Solana v1</span>
           </div>
-          <p class="text-xs text-slate-400">Selected-pool stress replay, wallet tape review &amp; cross-asset RWA capacity sizer</p>
+          <p class="text-xs text-slate-400">1-lamport ledger receipts, RWA session×size execution curves &amp; pre-sign hard-floor veto</p>
         </div>
       </div>
 
@@ -99,16 +99,119 @@
         </button>
       </div>
     </div>
-
-    <!-- Navigation Tabs -->
-    <div class="max-w-7xl mx-auto px-4 flex gap-2 overflow-x-auto">
-      <button class="tab-btn active" data-tab="backtest">1. Baseline vs. stress</button>
-      <button class="tab-btn" data-tab="autopsy">2. Wallet Slippage &amp; Same-slot patterns Autopsy</button>
-      <button class="tab-btn" data-tab="capacity">3. Cross-Asset Capacity Sizer (Meme vs. RWA)</button>
-    </div>
   </header>
 
   <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <!-- PRIMARY JUDGE FLOW: RECEIPT -> RWA SESSION x SIZE -> PRE-SIGN VETO -->
+    <section id="hero-receipt-pipeline" class="space-y-4">
+      <div class="card p-4 border-emerald-500/40 bg-[#0c1424]">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">End-to-End Audit Walkthrough (Start with the Receipt, End with Pre-Sign Veto)</span>
+            <p class="text-xs text-slate-300 mt-0.5">Verify exact 1-lamport conservation on finalized Solana v1 envelopes, check RWA session×size executable proceeds, and veto under-buffered orders before signing.</p>
+          </div>
+          <span class="badge bg-slate-800 text-slate-300 border border-slate-700 mono">signature_requested = false</span>
+        </div>
+
+        <div class="grid lg:grid-cols-3 gap-4">
+          <!-- Stage 1: v1 Ledger Receipt -->
+          <div class="card p-4 bg-[#0b101b] space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-sky-400 uppercase">Step 1 · 1-Lamport v1 Receipt</span>
+              <span id="lrStatusBadge" class="badge bg-emerald-500/15 text-emerald-300 mono">Residual: 0</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button id="lrPresetSuccessBtn" class="px-2.5 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 text-xs mono">
+                Succeeded v1 (slot 480036557)
+              </button>
+              <button id="lrPresetFailBtn" class="px-2.5 py-1 rounded bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-200 text-xs mono">
+                Failed v1 (slot 480036565)
+              </button>
+            </div>
+            <div class="flex gap-1.5">
+              <input id="lrSigInput" type="text" class="w-full mono text-xs" value="63BJMpiyLrNKF6jFjtGb6XtrhfDGrUPPVmQv8T4J4ALMpwpvQtPzKAWzuZs2hiXWn6ZdXFBJ2N4GLHtWvee4peVJ" />
+              <button id="lrVerifyBtn" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white">Verify</button>
+            </div>
+            <div id="lrSummaryBox" class="text-xs space-y-1.5 mono text-slate-300"></div>
+          </div>
+
+          <!-- Stage 2: RWA Session x Size -->
+          <div class="card p-4 bg-[#0b101b] space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-amber-400 uppercase">Step 2 · RWA Session × Size</span>
+              <span id="rwaBasisBadge" class="badge bg-slate-800 text-slate-300 mono">--</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Verified RWA Mint</label>
+                <select id="rwaSymbolSelect" class="w-full mono text-xs">
+                  <option value="NVDAx">NVDAx / USDC</option>
+                  <option value="AAPLx">AAPLx / USDC</option>
+                  <option value="TSLAx">TSLAx / USDC</option>
+                  <option value="SPYx">SPYx / USDC</option>
+                  <option value="GLDx">GLDx / USDC</option>
+                  <option value="USDY">USDY / USDC</option>
+                  <option value="PAXG">PAXG / USDC</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Market Session</label>
+                <select id="rwaSessionSelect" class="w-full mono text-xs">
+                  <option value="regular_open">Regular Open</option>
+                  <option value="weekend_closed">Weekend / Closed</option>
+                </select>
+              </div>
+            </div>
+            <div id="rwaSummaryBox" class="text-xs space-y-1.5 mono text-slate-300"></div>
+          </div>
+
+          <!-- Stage 3: Pre-Sign Hard-Floor Veto -->
+          <div class="card p-4 bg-[#0b101b] space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-rose-400 uppercase">Step 3 · Pre-Sign Hard-Floor Guard</span>
+              <span id="gdVerdictBadge" class="badge bg-rose-500/20 text-rose-300 mono">--</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button class="gd-preset px-2 py-1 rounded bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-[11px] mono" data-preset="nvdax_1000_veto_insufficient_buffer">
+                1,000 USDC Veto (40&lt;55 bps)
+              </button>
+              <button class="gd-preset px-2 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 text-[11px] mono" data-preset="nvdax_250_pass_regular">
+                250 USDC Pass
+              </button>
+              <button class="gd-preset px-2 py-1 rounded bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-200 text-[11px] mono" data-preset="nvdax_unverified_quote_slot_veto">
+                Unverified Slot Veto
+              </button>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+              <div>
+                <label class="text-slate-400">Loss Budget (bps)</label>
+                <input id="gdLossBps" type="number" value="100" min="10" max="1000" class="w-full mono text-xs" />
+              </div>
+              <div>
+                <label class="text-slate-400">Quote J (raw)</label>
+                <input id="gdQuoteRaw" type="number" value="995000" min="1000" step="500" class="w-full mono text-xs" />
+              </div>
+              <div>
+                <label class="text-slate-400">Need Buffer (bps)</label>
+                <input id="gdNeedBps" type="number" value="55" min="0" max="500" class="w-full mono text-xs" />
+              </div>
+            </div>
+            <button id="gdEvalBtn" class="w-full py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white">
+              Evaluate Pre-Sign Receipt (No Signing)
+            </button>
+            <div id="gdSummaryBox" class="text-xs space-y-1.5 mono text-slate-300"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Deep-Dive Navigation Tabs -->
+    <div class="border-b border-slate-800 flex gap-2 overflow-x-auto">
+      <button class="tab-btn active" data-tab="backtest">1. 16-Coalition Shapley Stress Replay</button>
+      <button class="tab-btn" data-tab="autopsy">2. Wallet Direct-Join &amp; TapeProxy Autopsy</button>
+      <button class="tab-btn" data-tab="capacity">3. Cross-Asset Capacity &amp; RWA Size Table</button>
+    </div>
+
     <!-- TAB 1: BACKTESTER -->
     <section id="tab-backtest" class="space-y-5">
       <div class="card p-4">
@@ -161,7 +264,7 @@
       <!-- Summary Banner -->
       <div id="btBanner" class="card p-4 border-l-4 border-l-amber-500 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div class="text-xs uppercase tracking-wider text-amber-400 font-semibold">Funded stress scenario</div>
+          <div class="text-xs uppercase tracking-wider text-amber-400 font-semibold">Funded stress scenario · Closed-bar causality enforced</div>
           <div id="btHeadline" class="text-sm text-slate-200 mt-0.5">Loading verified Solana pool cohort (1-second Analyst Pro OHLCV)...</div>
         </div>
         <div id="btResBadge" class="badge bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 mono">Resolution: 1s OHLCV</div>
@@ -171,32 +274,46 @@
       <div class="grid md:grid-cols-2 gap-4">
         <div class="card p-5 border-slate-700">
           <div class="flex items-center justify-between mb-3">
-            <span class="text-xs font-bold uppercase tracking-wider text-sky-400">Naive Retail Backtest (What 90% of tools report)</span>
-            <span class="badge bg-sky-500/15 text-sky-300">Survivors Only · 0-Slot · 0-Impact</span>
+            <span class="text-xs font-bold uppercase tracking-wider text-sky-400">Selected Baseline (0-Slot · 0-Impact)</span>
+            <span class="badge bg-sky-500/15 text-sky-300">Active Cohort · 95% MC Bound Shown</span>
           </div>
           <div id="naiveMetricsGrid" class="grid grid-cols-3 gap-3 text-sm"></div>
         </div>
 
         <div class="card p-5 border-emerald-500/40">
           <div class="flex items-center justify-between mb-3">
-            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Funded stress replay</span>
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Funded Stress Replay</span>
             <span class="badge bg-emerald-500/15 text-emerald-300">Dead Pools + Slot Delay + CPMM + Unreset DD</span>
           </div>
           <div id="realityMetricsGrid" class="grid grid-cols-3 gap-3 text-sm"></div>
         </div>
       </div>
 
-      <div class="card p-4 text-sm">Selected examples use capture-time liquidity throughout. This stress scenario includes hindsight. Missing exits lock the stake through the tape and count as a full loss. Drawdown uses settled trades. The API also accepts timestamped depth history.<details><summary>Coverage and skipped signals</summary><pre id="coverage" class="overflow-auto"></pre></details></div>
-      <!-- 5-Factor Illusion Waterfall -->
-      <div class="card p-5">
-        <div class="flex items-center justify-between mb-3">
-          <div>
-            <h2 class="text-sm font-bold text-white">5-Factor Additive Backtest Illusion Decomposition</h2>
-            <p class="text-xs text-slate-400">Sequential scenario differences include changes to later trade eligibility.</p>
+      <div class="card p-4 text-sm">Selected examples use capture-time liquidity throughout. Stationary bootstrap reports both observed breach rate across 100 paths and the one-sided 95% Monte Carlo binomial upper bound (2.95% at 0/100 breaches), plus block-length sensitivity (L/2, L, 2L).<details class="mt-2"><summary class="cursor-pointer text-emerald-300">Coverage and skipped signals</summary><pre id="coverage" class="overflow-auto text-xs mono mt-2"></pre></details></div>
+
+      <!-- Exact 16-Coalition Shapley + Sequential Decomposition -->
+      <div class="grid md:grid-cols-2 gap-4">
+        <div class="card p-5">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-sm font-bold text-white">Exact 4-Switch 16-Coalition Shapley Attribution</h2>
+              <p class="text-xs text-slate-400">Order-invariant Shapley sum equals exact total PnL gap; policy guard separated.</p>
+            </div>
+            <div id="shapleyCheckBadge" class="mono text-xs font-bold text-emerald-400">Residual: $0.0000</div>
           </div>
-          <div id="totalGapBadge" class="mono text-sm font-bold text-rose-400">Gap: --</div>
+          <div id="shapleyBars" class="space-y-3 mt-4"></div>
         </div>
-        <div id="illusionBars" class="space-y-3 mt-4"></div>
+
+        <div class="card p-5">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-sm font-bold text-white">Sequential 5-Step Scenario Waterfall</h2>
+              <p class="text-xs text-slate-400">Sequential differences include changes to downstream cash eligibility.</p>
+            </div>
+            <div id="totalGapBadge" class="mono text-sm font-bold text-rose-400">Gap: --</div>
+          </div>
+          <div id="illusionBars" class="space-y-3 mt-4"></div>
+        </div>
       </div>
 
       <!-- Cohort & Trade Audit Table -->
@@ -228,15 +345,15 @@
       <div class="card p-4">
         <div class="grid sm:grid-cols-4 gap-3 items-end">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Solana Pool Cohort / Custom Address</label>
+            <label class="block text-xs text-slate-400 mb-1">Pool Cohort (or Auto-Discover by Wallet)</label>
             <select id="auPoolSelect" class="w-full mono"></select>
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Filter Trader Wallet (Optional / Connected)</label>
+            <label class="block text-xs text-slate-400 mb-1">Trader Wallet (Direct Join Supported)</label>
             <input id="auWalletInput" type="text" placeholder="Paste or connect Solana wallet..." class="w-full mono" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">1-Lamport RPC Tx Signature (Optional)</label>
+            <label class="block text-xs text-slate-400 mb-1">1-Lamport v1 RPC Tx Signature (Optional)</label>
             <input id="auTxInput" type="text" placeholder="Specific Solana tx signature..." class="w-full mono" />
           </div>
           <div class="flex gap-2">
@@ -254,18 +371,19 @@
       <div id="auVerdictCard" class="card p-5 border-l-4 border-l-emerald-500">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div class="text-xs uppercase font-bold tracking-wider text-slate-400">Execution Hygiene &amp; Wallet Targeting Verdict</div>
+            <div class="text-xs uppercase font-bold tracking-wider text-slate-400">Execution Hygiene &amp; Direct Wallet Join Verdict</div>
             <div id="auVerdictTitle" class="text-lg font-bold text-white mono mt-0.5">--</div>
             <p id="auRecommendation" class="text-xs text-slate-300 mt-1">--</p>
           </div>
           <div id="auSummaryStats" class="flex flex-wrap gap-4 mono text-sm"></div>
         </div>
+        <div id="auTapeProxyBox" class="mt-3 text-xs mono text-slate-300 bg-[#0b101b] p-3 rounded-lg border border-slate-800"></div>
         <div id="auStackedBar" class="mt-4"></div>
       </div>
 
       <!-- Swaps Table -->
       <div class="card p-5">
-        <h2 class="text-sm font-bold text-white mb-3">On-Chain Swap-by-Swap 3-Way Hidden Cost Decomposition (Click any trader wallet to isolate)</h2>
+        <h2 class="text-sm font-bold text-white mb-3">On-Chain Swap-by-Swap Hidden Cost Decomposition (Unlogged decision quotes explicitly flagged)</h2>
         <div class="overflow-x-auto max-h-96">
           <table>
             <thead>
@@ -274,8 +392,9 @@
                 <th>Side</th>
                 <th>Trader Wallet</th>
                 <th>Volume ($)</th>
+                <th>Signed Log VWAP</th>
                 <th>Total Cost</th>
-                <th>1. CPMM Depth</th>
+                <th>1. Modeled Depth</th>
                 <th>2. Slot Latency</th>
                 <th>3. Unexplained</th>
                 <th>Slot Ordering Pattern</th>
@@ -287,7 +406,7 @@
       </div>
     </section>
 
-    <!-- TAB 3: CAPACITY SIZER -->
+    <!-- TAB 3: CAPACITY SIZER & RWA TABLE -->
     <section id="tab-capacity" class="space-y-5 hidden">
       <div class="card p-4 flex flex-wrap items-end justify-between gap-4">
         <div class="flex flex-wrap gap-4 items-end">
@@ -304,7 +423,29 @@
           </button>
         </div>
         <div class="text-xs text-slate-400 max-w-md">
-          Compares round-trip CPMM reserve impact + DEX fees + slot volatility across <strong class="text-slate-200">Long-Tail Meme Pools</strong> vs. <strong class="text-emerald-300">Tokenized RWAs (USDY/USDC)</strong> &amp; deep Solana pools.
+          Compares round-trip reserve impact + DEX fees + slot volatility across <strong class="text-slate-200">Long-Tail Meme Pools</strong> vs. <strong class="text-emerald-300">Tokenized RWAs (NVDAx, USDY, PAXG)</strong>.
+        </div>
+      </div>
+
+      <!-- RWA Session x Size Detailed Curve Table -->
+      <div class="card p-5">
+        <h2 class="text-sm font-bold text-white mb-2">Selected RWA Session × Size Executable Curve ($25 → $10,000)</h2>
+        <p id="rwaCurveCaption" class="text-xs text-slate-400 mb-3">--</p>
+        <div class="overflow-x-auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Order Size ($)</th>
+                <th>Buy Exec Price</th>
+                <th>Sell Exec Price</th>
+                <th>Net Sale Proceeds ($)</th>
+                <th>Sell Cost (bps)</th>
+                <th>Sale vs. Ref (bps)</th>
+                <th>Pre-Sign Policy</th>
+              </tr>
+            </thead>
+            <tbody id="rwaSizeTableBody" class="mono"></tbody>
+          </table>
         </div>
       </div>
 
@@ -314,7 +455,7 @@
       </div>
 
       <div class="card p-5">
-        <h2 class="text-sm font-bold text-white mb-3">Pool-by-Pool Capacity Ceilings &amp; Protected Swap Guard Parameters</h2>
+        <h2 class="text-sm font-bold text-white mb-3">Pool-by-Pool Contiguous Cost Ceilings &amp; Break-Even Capacity</h2>
         <div class="overflow-x-auto">
           <table>
             <thead>
@@ -322,10 +463,10 @@
                 <th>Pool</th>
                 <th>Asset Class</th>
                 <th>Pool Reserve ($)</th>
+                <th>Contiguous ≤100 bps</th>
                 <th>Optimal Clip ($)</th>
                 <th>Max Net EV / Trade</th>
                 <th>Break-Even Ceiling ($)</th>
-                <th>Recommended Max Slippage Guard</th>
               </tr>
             </thead>
             <tbody id="capTableBody" class="mono"></tbody>
@@ -341,7 +482,7 @@
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <div>
           <h3 class="text-base font-bold text-white">Cryptographic Data Provenance (Zero Synthetic Data)</h3>
-          <p class="text-xs text-slate-400">Snapshot source records. Fees, delays and pool depths are modeling assumptions.</p>
+          <p class="text-xs text-slate-400">36 verified CoinGecko Analyst Pro &amp; finalized Solana v1 Mainnet RPC payloads.</p>
         </div>
         <button id="closeProvBtn" class="px-3 py-1 rounded bg-slate-800 text-slate-300 text-xs">Close</button>
       </div>
