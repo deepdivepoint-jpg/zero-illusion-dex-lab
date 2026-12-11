@@ -126,3 +126,12 @@ def get_snapshot_provenance() -> dict:
             "provenance"
         ),
     }
+
+@app.middleware("http")
+async def browser_headers(request, call_next):
+    response=await call_next(request)
+    response.headers["X-Content-Type-Options"]="nosniff"
+    if request.url.path not in ("/docs","/redoc","/docs/oauth2-redirect"):
+        frames="*" if request.url.path=="/embed/survival" else "'none'"
+        response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors "+frames
+    return response

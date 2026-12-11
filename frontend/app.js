@@ -1,3 +1,4 @@
+const esc = value => String(value ?? "—").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 /* ZeroIllusion DEX Lab — Interactive Quant Terminal Logic */
 const state = {
   cohort: [],
@@ -39,7 +40,7 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.classList.add("active");
     const target = btn.dataset.tab;
     ["backtest", "autopsy", "capacity"].forEach((t) => {
-      document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== target);
+      document.getElementById(`tab-${esc(t)}`).classList.toggle("hidden", t !== target);
     });
   });
 });
@@ -159,8 +160,8 @@ async function runBacktest() {
   document.getElementById("btTradesBody").innerHTML = res.sample_trades
     .map(
       (t) => `
-      <tr class="cursor-pointer" onclick="jumpToPoolAutopsy('${t.pool_address}')">
-        <td class="font-semibold text-white">${t.pool_name}</td>
+      <tr class="cursor-pointer" data-pool="${esc(t.pool_address)}">
+        <td class="font-semibold text-white">${esc(t.pool_name)}</td>
         <td><span class="badge ${t.survival_status === "active" ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${t.survival_status}</span></td>
         <td class="text-slate-400">${new Date(t.signal_ts * 1000).toISOString().slice(11, 19)}</td>
         <td class="${t.naive_pnl_usd >= 0 ? "text-sky-300" : "text-slate-400"}">${t.naive_pnl_usd===null?"—":fmtUsd(t.naive_pnl_usd)}</td>
@@ -239,7 +240,7 @@ async function runAutopsy() {
         <tr>
           <td class="text-indigo-300">${s.slot}</td>
           <td class="${s.side === "buy" ? "text-emerald-400" : "text-amber-300"} uppercase font-bold">${s.side}</td>
-          <td><button class="underline decoration-dotted text-slate-300 hover:text-white" onclick="filterWallet('${s.wallet_address}')">${shortAddr(s.wallet_address)}</button></td>
+          <td><button class="underline decoration-dotted text-slate-300 hover:text-white" data-wallet="${esc(s.wallet_address)}">${esc(shortAddr(s.wallet_address))}</button></td>
           <td>${fmtPlainUsd(s.volume_usd)}</td>
           <td class="font-semibold text-white">${s.total_execution_cost_bps} bps</td>
           <td>${s.pure_cpmm_depth_impact_bps} bps</td>
@@ -268,7 +269,7 @@ async function runCapacity() {
     .map(
       (p) => `
       <tr>
-        <td class="font-semibold text-white">${p.pool_name}</td>
+        <td class="font-semibold text-white">${esc(p.pool_name)}</td>
         <td><span class="badge ${p.asset_class.includes("rwa") ? "bg-emerald-500/20 text-emerald-300" : p.asset_class.includes("established") ? "bg-sky-500/20 text-sky-300" : "bg-slate-800 text-slate-300"}">${p.asset_class}</span></td>
         <td>${fmtPlainUsd(p.reserve_in_usd)}</td>
         <td class="text-emerald-400 font-bold">${fmtPlainUsd(p.optimal_clip_usd)}</td>
@@ -305,7 +306,7 @@ async function runCapacity() {
       .map((c, idx) => `${idx === 0 ? "M" : "L"}${xPos(idx).toFixed(1)},${yPos(c.expected_net_profit_usd).toFixed(1)}`)
       .join(" ");
     linesSvg += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.2" />`;
-    linesSvg += `<text x="${W - padR + 10}" y="${padT + 14 + pIdx * 20}" fill="${col}" font-size="11" font-weight="600">${p.pool_name.slice(0, 18)}</text>`;
+    linesSvg += `<text x="${W - padR + 10}" y="${padT + 14 + pIdx * 20}" fill="${col}" font-size="11" font-weight="600">${esc(p.pool_name.slice(0, 18))}</text>`;
   });
 
   document.getElementById("capSvgContainer").innerHTML = `
@@ -347,7 +348,7 @@ document.getElementById("runCapacityBtn").addEventListener("click", runCapacity)
     const cohort = await apiGet("/api/v1/cohort");
     state.cohort = cohort;
     document.getElementById("auPoolSelect").innerHTML = cohort
-      .map((p) => `<option value="${p.pool_address}">${p.name} ($${Math.round(p.reserve_in_usd).toLocaleString()} · ${p.survival_status})</option>`)
+      .map((p) => `<option value="${esc(p.pool_address)}">${esc(p.name)} ($${Math.round(p.reserve_in_usd).toLocaleString()} · ${p.survival_status})</option>`)
       .join("");
 
     await Promise.all([runBacktest(), runAutopsy(), runCapacity()]);
@@ -355,3 +356,9 @@ document.getElementById("runCapacityBtn").addEventListener("click", runCapacity)
     document.getElementById("btHeadline").textContent = `Startup error: ${err.message || err}`;
   }
 })();
+
+document.addEventListener("click",e=>{
+    const node=e.target.closest("[data-wallet],[data-pool]");
+    if(node?.dataset.wallet)filterWallet(node.dataset.wallet);
+    if(node?.dataset.pool)jumpToPoolAutopsy(node.dataset.pool);
+});
