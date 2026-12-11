@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Optional
 import httpx
 
+from app.integrity import load_verified
 from app.models import DataProvenance
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -121,8 +122,8 @@ class SolanaRpcInspector:
         prov: Optional[DataProvenance] = None
 
         # Check verified snapshot first if signature matches or live is disabled
-        if self.snapshot_path.is_file():
-            snap = json.loads(self.snapshot_path.read_text(encoding="utf-8"))
+        if not prefer_live and self.snapshot_path.is_file():
+            snap = load_verified(self.snapshot_path)
             sample = snap.get("sample_solana_rpc_tx")
             if sample and (
                 not prefer_live

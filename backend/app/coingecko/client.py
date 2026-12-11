@@ -176,7 +176,7 @@ class CoinGeckoOnchainClient:
         if self._snapshot_cache is None:
             if not self.snapshot_path.is_file():
                 raise FileNotFoundError("Missing cohort")
-            self._snapshot_cache=load_verified(self.snapshot_path)
+            self._snapshot_cache = load_verified(self.snapshot_path)
         return self._snapshot_cache
 
     def _get_cached(self, path: str) -> Optional[tuple[dict[str, Any], DataProvenance]]:

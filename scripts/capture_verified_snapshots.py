@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Capture 100% authentic CoinGecko Analyst Pro (second-level OHLCV + Megafilter) + Solana RPC snapshots."""
+
 from __future__ import annotations
 
 import hashlib
@@ -36,12 +37,20 @@ def main() -> int:
     demo_key = load_env_key_safely("CG_DEMO_API_KEY")
     if pro_key:
         base_url = "https://pro-api.coingecko.com/api/v3/onchain"
-        headers = {"Accept": "application/json", "x-cg-pro-api-key": pro_key, "User-Agent": "ZeroIllusionDexLab/0.1"}
+        headers = {
+            "Accept": "application/json",
+            "x-cg-pro-api-key": pro_key,
+            "User-Agent": "ZeroIllusionDexLab/0.1",
+        }
         tier = "coingecko_analyst_pro"
         pace_sec = 0.25
     elif demo_key:
         base_url = "https://api.coingecko.com/api/v3/onchain"
-        headers = {"Accept": "application/json", "x-cg-demo-api-key": demo_key, "User-Agent": "ZeroIllusionDexLab/0.1"}
+        headers = {
+            "Accept": "application/json",
+            "x-cg-demo-api-key": demo_key,
+            "User-Agent": "ZeroIllusionDexLab/0.1",
+        }
         tier = "coingecko_demo"
         pace_sec = 1.5
     else:
@@ -79,7 +88,9 @@ def main() -> int:
     megafilter = None
     if tier == "coingecko_analyst_pro":
         try:
-            megafilter = fetch("/pools/megafilter?page=1&networks=solana&dexes=pumpswap,raydium,meteora")
+            megafilter = fetch(
+                "/pools/megafilter?page=1&networks=solana&dexes=pumpswap,raydium,meteora"
+            )
         except Exception as exc:
             print(f"  Megafilter note: {exc}")
 
@@ -97,13 +108,20 @@ def main() -> int:
     crashing = sorted(
         all_raw,
         key=lambda x: (
-            fnum(((x.get("attributes") or {}).get("price_change_percentage") or {}).get("h24"), 0.0),
+            fnum(
+                ((x.get("attributes") or {}).get("price_change_percentage") or {}).get(
+                    "h24"
+                ),
+                0.0,
+            ),
             fnum((x.get("attributes") or {}).get("reserve_in_usd"), 1e9),
         ),
     )
     active = sorted(
         all_raw,
-        key=lambda x: fnum(((x.get("attributes") or {}).get("volume_usd") or {}).get("h24"), 0.0),
+        key=lambda x: fnum(
+            ((x.get("attributes") or {}).get("volume_usd") or {}).get("h24"), 0.0
+        ),
         reverse=True,
     )
 
@@ -113,7 +131,10 @@ def main() -> int:
         cnt = 0
         for it in grp:
             a = it["attributes"]["address"]
-            if a not in sel_addrs and fnum(it["attributes"].get("reserve_in_usd"), 0.0) > 400:
+            if (
+                a not in sel_addrs
+                and fnum(it["attributes"].get("reserve_in_usd"), 0.0) > 400
+            ):
                 sel_addrs.add(a)
                 selected.append(it)
                 cnt += 1
@@ -132,12 +153,16 @@ def main() -> int:
                 if a not in sel_addrs:
                     sel_addrs.add(a)
                     selected.append(top_rwa)
-                print(f"  Added RWA reference pool ({q}): {top_rwa['attributes'].get('name')}")
+                print(
+                    f"  Added RWA reference pool ({q}): {top_rwa['attributes'].get('name')}"
+                )
                 break
         except Exception:
             pass
 
-    print(f"[2/4] Capturing OHLCV (second + minute) & trade tapes for {len(selected)} Solana pools...")
+    print(
+        f"[2/4] Capturing OHLCV (second + minute) & trade tapes for {len(selected)} Solana pools..."
+    )
     pool_bundles = {}
     sample_tx_sig = None
     sample_tx_pool = None
@@ -145,14 +170,20 @@ def main() -> int:
     for idx, it in enumerate(selected, 1):
         addr = it["attributes"]["address"]
         name = it["attributes"].get("name", addr[:8])
-        print(f"  ({idx}/{len(selected)}) {name} [{addr}] reserve=${fnum(it['attributes'].get('reserve_in_usd')):,.0f}")
+        print(
+            f"  ({idx}/{len(selected)}) {name} [{addr}] reserve=${fnum(it['attributes'].get('reserve_in_usd')):,.0f}"
+        )
         try:
             info = fetch(f"/networks/solana/pools/{addr}")
-            ohlcv_m1 = fetch(f"/networks/solana/pools/{addr}/ohlcv/minute?aggregate=1&limit=180")
+            ohlcv_m1 = fetch(
+                f"/networks/solana/pools/{addr}/ohlcv/minute?aggregate=1&limit=180"
+            )
             ohlcv_s1 = None
             if tier == "coingecko_analyst_pro":
                 try:
-                    ohlcv_s1 = fetch(f"/networks/solana/pools/{addr}/ohlcv/second?aggregate=1&limit=300")
+                    ohlcv_s1 = fetch(
+                        f"/networks/solana/pools/{addr}/ohlcv/second?aggregate=1&limit=300"
+                    )
                 except Exception:
                     ohlcv_s1 = None
             trades = fetch(f"/networks/solana/pools/{addr}/trades")
@@ -181,7 +212,10 @@ def main() -> int:
                     "jsonrpc": "2.0",
                     "id": 1,
                     "method": "getTransaction",
-                    "params": [sample_tx_sig, {"encoding": "jsonParsed", "maxSupportedTransactionVersion": 0}],
+                    "params": [
+                        sample_tx_sig,
+                        {"encoding": "jsonParsed", "maxSupportedTransactionVersion": 0},
+                    ],
                 },
                 timeout=15.0,
             )
@@ -221,11 +255,14 @@ def main() -> int:
     master["bundle_sha256_16"] = sha16(master)
     out_file = OUT_DIR / "solana_longtail_verified_cohort.json"
     import tempfile
-    with tempfile.NamedTemporaryFile(dir=out_file.parent,delete=False) as handle:
-        pending=Path(handle.name)
+
+    with tempfile.NamedTemporaryFile(dir=out_file.parent, delete=False) as handle:
+        pending = Path(handle.name)
     pending.write_text(json.dumps(master, separators=(",", ":")), encoding="utf-8")
     pending.replace(out_file)
-    print(f"[4/4] Saved verified snapshot: {out_file} ({out_file.stat().st_size / 1024:.1f} KB, pools={len(pool_bundles)}, tier={tier})")
+    print(
+        f"[4/4] Saved verified snapshot: {out_file} ({out_file.stat().st_size / 1024:.1f} KB, pools={len(pool_bundles)}, tier={tier})"
+    )
     return 0
 
 

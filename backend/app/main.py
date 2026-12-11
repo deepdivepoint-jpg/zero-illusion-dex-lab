@@ -71,7 +71,10 @@ def get_cohort(prefer_live: bool = Query(default=False)) -> list[PoolSummary]:
     try:
         return cg_client.get_cohort_pools(prefer_live=prefer_live)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=502,
+            detail="Request failed. Check inputs, mode and data availability.",
+        ) from exc
 
 
 @app.post("/api/v1/backtest/compare", response_model=BacktestCompareResponse)
@@ -79,7 +82,10 @@ def compare_backtest(req: BacktestRequest) -> BacktestCompareResponse:
     try:
         return backtester.run_comparison(req)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail="Request failed. Check inputs, mode and data availability.",
+        ) from exc
 
 
 @app.post("/api/v1/autopsy/analyze", response_model=AutopsySummaryResponse)
@@ -87,7 +93,10 @@ def analyze_autopsy(req: AutopsyRequest) -> AutopsySummaryResponse:
     try:
         return autopsy_engine.analyze(req)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail="Request failed. Check inputs, mode and data availability.",
+        ) from exc
 
 
 @app.post("/api/v1/capacity/compare", response_model=CapacityCompareResponse)
@@ -95,7 +104,10 @@ def compare_capacity(req: CapacityRequest) -> CapacityCompareResponse:
     try:
         return capacity_sizer.compare_capacity(req)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail="Request failed. Check inputs, mode and data availability.",
+        ) from exc
 
 
 @app.get("/api/v1/provenance")
@@ -127,11 +139,15 @@ def get_snapshot_provenance() -> dict:
         ),
     }
 
+
 @app.middleware("http")
 async def browser_headers(request, call_next):
-    response=await call_next(request)
-    response.headers["X-Content-Type-Options"]="nosniff"
-    if request.url.path not in ("/docs","/redoc","/docs/oauth2-redirect"):
-        frames="*" if request.url.path=="/embed/survival" else "'none'"
-        response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors "+frames
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    if request.url.path not in ("/docs", "/redoc", "/docs/oauth2-redirect"):
+        frames = "*" if request.url.path == "/embed/survival" else "'none'"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors "
+            + frames
+        )
     return response

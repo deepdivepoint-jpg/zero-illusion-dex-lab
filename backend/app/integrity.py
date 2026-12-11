@@ -1,6 +1,7 @@
 """Validate stored documents before use. Hashes check consistency, not authorship."""
 
-import hashlib, json
+import hashlib
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 

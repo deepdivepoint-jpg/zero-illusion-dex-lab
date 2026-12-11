@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Scan the working tree, staged blobs and reachable history. Never print matches."""
 
-import re, subprocess, sys
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 PATTERNS = [

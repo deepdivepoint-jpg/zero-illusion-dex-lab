@@ -57,6 +57,8 @@ class WalletExecutionAutopsy:
             if not cohort:
                 raise ValueError("No Solana pools available in cohort.")
             pool = max(cohort, key=lambda p: p.volume_h24_usd)
+        if req.pool_address and req.pool_address != pool.pool_address:
+            raise ValueError("Pool mismatch")
         provenances.append(pool.provenance)
 
         trades_raw, trades_prov = self.cg.get_pool_trades(
@@ -66,16 +68,6 @@ class WalletExecutionAutopsy:
             pool.pool_address, prefer_live=req.prefer_live_api
         )
         provenances.extend([trades_prov, ohlcv_prov])
-
-        # Optional 1-lamport Solana RPC verification for specific tx_signature
-        rpc_fee_by_sig: dict[str, int] = {}
-        if req.tx_signature:
-            parsed = self.rpc.get_parsed_transaction(
-                req.tx_signature, prefer_live=req.prefer_live_api
-            )
-            if parsed is not None:
-                rpc_fee_by_sig[req.tx_signature] = parsed.fee_lamports
-                provenances.append(parsed.provenance)
 
         # Normalize pool trades chronologically (tape order within slot preserved)
         norm_trades: list[dict[str, Any]] = []
@@ -124,6 +116,20 @@ class WalletExecutionAutopsy:
             and (req.wallet_address is None or t["wallet"] == req.wallet_address)
         ]
         times = [t["ts_str"] for t in norm_trades if t["ts_unix"]]
+        # Optional 1-lamport Solana RPC verification for specific tx_signature
+        rpc_fee_by_sig: dict[str, int] = {}
+        if req.tx_signature and candidates:
+            parsed = self.rpc.get_parsed_transaction(
+                req.tx_signature, prefer_live=req.prefer_live_api
+            )
+            if (
+                parsed is not None
+                and parsed.err is None
+                and any(t["slot"] == parsed.slot for t in candidates)
+            ):
+                rpc_fee_by_sig[req.tx_signature] = parsed.fee_lamports
+                provenances.append(parsed.provenance)
+
         # Take most meaningful recent swaps
         selected = sorted(
             candidates, key=lambda x: (x["ts_unix"], x["tape_idx"]), reverse=True

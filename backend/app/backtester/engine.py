@@ -245,6 +245,10 @@ class ZeroIllusionBacktester:
             if req.pool_addresses
             else self.cg.get_cohort_pools(prefer_live=req.prefer_live_api)
         )
+        if req.pool_addresses and [p.pool_address for p in pools] != list(
+            dict.fromkeys(req.pool_addresses)
+        ):
+            raise ValueError("Pool identity mismatch")
         tapes = []
         coverage = []
         provs = []

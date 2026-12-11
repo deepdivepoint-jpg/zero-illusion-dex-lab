@@ -16,14 +16,20 @@ from app.solana_rpc.parser import SolanaRpcInspector
 
 
 @pytest.fixture(autouse=True)
-def isolated_test_data(monkeypatch,tmp_path):
+def isolated_test_data(monkeypatch, tmp_path):
     # Synthetic unit data never enters the verified loader or any release capture.
     from app.coingecko import client
-    original=client.load_verified
+
+    original = client.load_verified
+
     def load(path):
-        if path==tmp_path/"cohort.json":return json.loads(path.read_text())
+        if path == tmp_path / "cohort.json":
+            return json.loads(path.read_text())
         return original(path)
-    monkeypatch.setattr(client,"load_verified",load)
+
+    monkeypatch.setattr(client, "load_verified", load)
+    monkeypatch.setattr("app.solana_rpc.parser.load_verified", load)
+
 
 def _build_fixture_snapshot(tmp_path: Path) -> Path:
     """Create a realistic schema-accurate CoinGecko Onchain JSON:API test fixture for deterministic math assertions."""
@@ -500,3 +506,33 @@ def test_replay_cash_time_coverage_and_guard_attribution():
         < 0.001
     )
     assert d["reserve_guard_gap_usd"] != 0
+
+
+def test_asof_replay_ignores_snapshot_and_future_depth(tmp_path):
+    from app.main import cg_client
+    from app.backtester.engine import candidates
+    from collections import Counter
+
+    pool = cg_client.get_cohort_pools()[0]
+    bars = [(100 + i, 1.0, 1.25, 0.9, 1.0 if i == 0 else 1.1, 10.0) for i in range(7)]
+    q = BacktestRequest(
+        mode="as_of_depth",
+        lookback_bars=1,
+        pool_addresses=[pool.pool_address],
+        depth_history={
+            pool.pool_address: [
+                dict(available_ts=100, reserve_usd=20000, fee_bps=30),
+                dict(available_ts=999, reserve_usd=1, fee_bps=30),
+            ]
+        },
+    )
+    before = list(candidates(pool, bars, 1, q, 5, Counter()))
+    q.depth_history[pool.pool_address][-1].reserve_usd = 1e7
+    changed = pool.model_copy(
+        update=dict(reserve_in_usd=10, survival_status="dead_or_collapsed")
+    )
+    after = list(candidates(changed, bars, 1, q, 5, Counter()))
+    assert before and [(r["entry_ts"], r["pnl_usd"]) for r in before] == [
+        (r["entry_ts"], r["pnl_usd"]) for r in after
+    ]
+    assert before[0]["entry_ts"] == 103
