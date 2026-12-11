@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zero-illusion-dex-lab"
-version = "0.1.0"
-description = "Survivorship-bias-free Solana long-tail DEX backtester, swap execution/MEV autopsy, and cross-asset capacity sizer powered by CoinGecko Onchain API."
+version = "0.2.0"
+description = "Funded Solana stress scenarios and pool tape reviews"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

@@ -1,54 +1,27 @@
 # ZeroIllusion DEX Lab
 
-> **Hackathon Track:** `Long Tail: Trading & Financial Markets with CoinGecko Data`
-> **One-Line Pitch:** Survivorship-bias-free Solana long-tail DEX backtester, 1-lamport swap execution & same-slot MEV autopsy, and cross-asset RWA capacity sizer powered by CoinGecko Analyst `second`-level Pool OHLCV.
+Trading & Financial Markets · Compare a selected baseline with a funded Solana stress replay. Inspect wallet matches and model order capacity.
 
----
+Run `./run_demo.sh` with Python 3.11+ and open http://127.0.0.1:8010. The first install needs internet. The included capture and styles work offline afterward. An optional CG_PRO_API_KEY enables paid requests when live mode is selected.
 
-## Why ZeroIllusion Exists
+## Reading the replay
 
-90% of retail Solana DEX backtests report fictional `+200%` returns because they commit four silent errors:
-1. **Survivorship Bias:** Testing rules only on pools that survived today while omitting dead/collapsed pools (`<$3,000` drained reserves).
-2. **Zero Landing Latency:** Assuming instant fill at signal candle close instead of `+2` Solana slots (`~800ms`) chase drift.
-3. **Zero CPMM Depth Impact:** Ignoring constant-product reserve slippage $\Delta p(q) = q / (R_{\text{quote}} + q)$, especially during distressed stop-loss exits.
-4. **Reset Drawdown & Outlier Masking:** Resetting high-water marks per pool and letting 1–2 lucky outliers hide negative median expectancy.
+The seven selected cases include high-volume and distressed pools. Six have enough usable bars in the bundled demonstration. The default **snapshot_stress** scenario deliberately holds capture-time reserve and estimated DEX fees fixed. It uses hindsight and cannot estimate population survival or realized wallet returns.
 
-**ZeroIllusion DEX Lab** exposes the exact dollar gap between **Naive Backtests** and **Physical Solana Execution Reality**, decomposes live wallet swap losses into **CPMM Depth vs. Slot Latency vs. Same-Slot Sandwich/Front-Run MEV**, and sizes positions across **Long-Tail Meme Pools vs. Tokenized RWAs (`USDY/USDC`)**.
+The five sequential changes expand the sample, delay entry, filter reserves, apply depth, then charge fees. Marginal differences include changes to later trade eligibility. Check coverage for skipped signals, excluded pools, bar spacing and source digests.
 
----
+A signal becomes known at candle close. Entry uses the first observed open at or after the target, with 0.4 seconds per requested slot. Gaps beyond the configured tolerance exclude signals or leave exits unresolved. The model checks stops first, reserves cash through settlement and allows one open trade per pool. Unresolved exits lock capital until the tape ends and receive a full-loss stress mark. Inspect that count before reading PnL. Drawdown uses settled equity. The bootstrap reports paths crossing 35% of initial capital under simplified sequential resampling.
 
-## Judge 60-Second Quick Start
+The depth model assumes independently balanced constant-product reserves on each leg. It carries acquired units to exit. Concentrated liquidity, routing, transfer taxes, actual priority markets and block ordering can differ.
 
-Runs immediately out-of-the-box in **Verified CoinGecko Analyst Pro Snapshot Mode (`1-second` OHLCV, zero synthetic data)**, and automatically upgrades to **Live CoinGecko Analyst Pro Queries** when `CG_PRO_API_KEY` is set.
+## Timestamped depth
 
-```bash
-# 1. Optional: configure your CoinGecko Analyst Pro key (never commit .env!)
-cp .env.example .env
+POST to `/api/v1/backtest/compare` with `mode=as_of_depth`, an explicitly selected `pool_addresses` list and `depth_history` keyed by pool. Supply arrays of objects containing `available_ts` (Unix seconds when knowable), `reserve_usd` and `fee_bps`. Only previously available depth within max_depth_age_sec is eligible. Capture-time status is descriptive in this mode. Historical depth and a prospectively defined universe must be supplied separately.
 
-# 2. Launch full-stack terminal + FastAPI server (auto-creates .venv if needed)
-chmod +x run_demo.sh
-./run_demo.sh
-```
+## Wallet and provenance
 
-Open **http://127.0.0.1:8010** (Interactive OpenAPI docs: **http://127.0.0.1:8010/docs**).
+Filters intersect within the selected pool tape. NO_MATCH gives no wallet verdict. A same-slot pattern is a lead for further block review. Unexplained costs stay separate. RPC verification covers a matching transaction fee. No wallet rotation or order submission is performed.
 
-### Run Verification & Test Suite
+The original capture in commit fc0e945 has digest 9f4b5ce786766913. Adding the aggregate source flag after checking all 33 stored responses changed the canonical bundle digest to 395df9ccf644d092. All market and RPC values are identical.
 
-```bash
-.venv/bin/pytest -q
-python3 scripts/check_no_secrets.py
-```
-
----
-
-## How CoinGecko API Powers the Product
-
-- **`/api/v3/onchain/pools/megafilter`** (`networks=solana`): Builds survivorship-bias-free Solana cohorts spanning active, distressed, and collapsed pools across Raydium, PumpSwap, Meteora, and Orca.
-- **`/api/v3/onchain/networks/solana/pools/{address}/ohlcv/second` & `/minute`**: Analyst-exclusive **1-second candlesticks** measure sub-minute breakout chase drift across `+2` Solana slots.
-- **`/api/v3/onchain/networks/solana/pools/{address}/trades`**: 300-swap on-chain pool tape indexed by Solana `block_number` (slot) to detect same-slot sandwich attacks (`attacker front-run buy + victim fill + same attacker back-run sell`) and front-run clusters.
-- **`/api/v3/onchain/search/pools` & `/pools/{address}`**: Cross-asset reserve depth calibration comparing Solana long-tail meme pools against tokenized RWAs (`USDY / USDC`).
-
-## How Solana Powers the Product
-
-- **Browser Wallet Adapter (`Phantom` / `Solflare` / `Backpack`)**: 1-click connect to inspect any Solana trader wallet.
-- **`1-Lamport` Integer JSON-RPC Tx Parser (`getTransaction` + `getSlot`)**: Exact integer `preBalances`/`postBalances` and SPL token delta reconciliation with live slot-expiry guard recommendations (`max_valid_slot`).
+See [change history](CHANGELOG.md). Run `.venv/bin/python -m pytest -q` and `python3 scripts/check_no_secrets.py`.

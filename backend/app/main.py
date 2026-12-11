@@ -24,7 +24,7 @@ from app.solana_rpc.parser import SolanaRpcInspector
 
 app = FastAPI(
     title="ZeroIllusion DEX Lab API",
-    version="0.1.0",
+    version="0.2.0",
     description="Selected-pool stress replay, swap tape analysis, and cross-asset capacity sizer powered by CoinGecko Onchain API.",
 )
 

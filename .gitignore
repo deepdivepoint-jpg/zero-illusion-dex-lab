@@ -25,3 +25,6 @@ build/
 
 # OS
 .DS_Store
+
+*.egg-info/
+.ruff_cache/
