@@ -14,3 +14,5 @@ Wallet filters now intersect. NO_MATCH and INSUFFICIENT_DATA replace unsupported
 - 7273eda  test(replay): enforce as-of invariance and verify RPC sample integrity before attribution
 
 The release also pins the demo dependencies, bundles Tailwind 3.4.17 styles and documents the limits of the evidence. Use git log for subsequent changes.
+
+Clean-install check found ambiguous package discovery. The editable installer now selects only the application package.
