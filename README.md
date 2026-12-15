@@ -5,8 +5,8 @@ See how much of a Solana backtest disappears after execution costs, reconcile a 
 
 ## Try it in 20 seconds
 1. Run `./run_demo.sh` and open `http://127.0.0.1:8010`. **Replay** is default — no login, API key, or wallet needed.
-2. Inspect **Step 1 · 1-Lamport v1 Receipt** (`slot 480036557`, `residual = 0`) and compare **Selected Baseline (`-$200.00`)** with **Funded Stress Replay (`-$661.64`, Shapley gap `$461.6447`)**.
-3. Open **Tab 3 · RWA Collateral Haircut & Capacity Sizer** and drag the **Max Haircut Cap** slider from `17%` to `30%` on `NVDAx / USDC` (`CLOSED_STRESS`) to see why `$100k` remains locked when keeper feasibility fails (`shortfall > 476.19 bp` at `500 bp` bonus), while distressed long-tail pools evaluate to `0%` policy LTV.
+2. Inspect **Step 1 · 1-Lamport v1 Receipt** (`slot 480036557`, `residual = 0`) and compare the default `$250` **Survivor-Only Baseline (`-$250.00`)** with **Capital-Constrained Execution (`-$836.68`, 4-factor Shapley gap `$586.68`; API empty-body `$200` default yields `-$200.00` vs. `-$661.64`, gap `$461.6447`)**.
+3. Open **Tab 2 · RWA Collateral & Liquidity Lab** and drag the **Max Haircut Cap** slider from `17%` to `30%` on `NVDAx / USDC` (`CLOSED_STRESS`) to see why `$100k` remains locked when keeper feasibility fails (`shortfall > 476.19 bp` at `500 bp` bonus), while distressed long-tail or missing-depth pools evaluate to `0%` policy LTV.
 4. Select **Show the API (X-Ray)** in the header to trace each panel to its CoinGecko endpoints, JSON Pointers, and formulas.
 
 - **Input:** Solana pool cohort, candle window, clip size, fee/delay scenario + optional finalized `tx_signature` or `wallet_address` + RWA collateral grid (`$1k, $10k, $50k, $100k`).
@@ -22,7 +22,7 @@ See how much of a Solana backtest disappears after execution costs, reconcile a 
 - `/onchain/networks/solana/pools/{pool}/ohlcv/second?aggregate=1`, `/ohlcv/minute`, and `/ohlcv/hour` provide reference price bars for sub-minute landing delay replay and non-regular session gap audits.
 - `/onchain/networks/solana/pools/multi/{addresses}?include_composition=true` and `/rwas/{id}?tokens=true&tokenized_market_data=true` supply verified Solana RWA mint mappings and payout-side USDC inventory (`quote_token_liquidity_usd`) for collateral haircut sizing.
 - `/onchain/networks/solana/wallets/{address}/trades` and `/pools/{pool}/trades` power direct `wallet -> signature -> pool` swap discovery and Theil-Sen `TapeProxy` effective local depth.
-- Powered by [Coingecko API](https://www.coingecko.com/en/api/). Simulated returns, cost estimates, attribution, and collateral haircuts are calculated by ZeroIllusion, not Coingecko fields.
+- On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com) · Powered by [Coingecko API](https://www.coingecko.com/en/api/). Simulated returns, cost estimates, attribution, and scenario collateral haircuts are calculated by ZeroIllusion, not Coingecko fields.
 
 ## How Solana is used
 - Finalized Solana Mainnet JSON-RPC `getTransaction` (`encoding: "jsonParsed"`, `maxSupportedTransactionVersion: 1`) verifies exact 1-lamport native conservation ($\sum \Delta \text{lamports} + \text{fee} = 0$) on succeeded (`slot 480036557`) and failed (`slot 480036565`) transactions and deduplicates multi-hop inner SPL/Token-2022 transit transfers.

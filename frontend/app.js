@@ -29,10 +29,21 @@ const fmtCompactUsd = (v) => {
 };
 const shortAddr = (a) => (!a || a.length < 12 ? a : `${a.slice(0, 5)}…${a.slice(-4)}`);
 
-const humanAssetClass = (c) => {
+const VERIFIED_RWA_PREFIXES = ["NVDAX", "AAPLX", "TSLAX", "SPYX", "GLDX", "USDY", "PAXG"];
+
+const isCanonicalRwaPool = (c, poolName = "") => {
+  const s = String(c || "").toLowerCase();
+  if (s === "verified_rwa") return true;
+  if (!s.includes("rwa") || s.includes("non_rwa")) return false;
+  const baseSym = String(poolName || "").split("/")[0].trim().toUpperCase();
+  return VERIFIED_RWA_PREFIXES.includes(baseSym);
+};
+
+const humanAssetClass = (c, poolName = "") => {
   const s = String(c || "").toLowerCase();
   if (s.includes("non_rwa") || s.includes("custom")) return "Custom Quote";
-  if (s.includes("rwa")) return "Verified RWA";
+  if (isCanonicalRwaPool(c, poolName)) return "Verified RWA";
+  if (s.includes("reference") || s.includes("rwa")) return "Reference Pair";
   if (s.includes("established")) return "Liquid DEX";
   return "Long-Tail Meme";
 };
@@ -464,7 +475,7 @@ async function runCapacity() {
       (p) => `
       <tr>
         <td class="font-semibold text-white">${esc(p.pool_name)}</td>
-        <td><span class="badge ${!p.asset_class.includes("non_rwa") && p.asset_class.includes("rwa") ? "bg-emerald-500/20 text-emerald-300" : p.asset_class.includes("established") ? "bg-sky-500/20 text-sky-300" : "bg-slate-800 text-slate-300"}">${esc(humanAssetClass(p.asset_class))}</span></td>
+        <td><span class="badge ${isCanonicalRwaPool(p.asset_class, p.pool_name) ? "bg-emerald-500/20 text-emerald-300" : p.asset_class.includes("established") || p.asset_class.includes("reference") ? "bg-sky-500/20 text-sky-300" : "bg-slate-800 text-slate-300"}">${esc(humanAssetClass(p.asset_class, p.pool_name))}</span></td>
         <td>${esc(fmtCompactUsd(p.reserve_in_usd))}</td>
         <td class="text-sky-300 font-semibold">${p.contiguous_cost_ceiling_100bps_usd > 0 ? esc(fmtCompactUsd(p.contiguous_cost_ceiling_100bps_usd)) : "Under $25"}</td>
         <td class="text-emerald-400 font-bold">${esc(fmtCompactUsd(p.optimal_clip_usd))}</td>
