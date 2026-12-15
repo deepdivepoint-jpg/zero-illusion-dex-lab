@@ -18,6 +18,7 @@ class DataProvenance(BaseModel):
     payload_sha256_16: str
     is_cached: bool = False
     candle_resolution_sec: Optional[int] = None
+    unclosed_bars_dropped: int = Field(default=0, ge=0)
     synthetic: bool = False
 
 
@@ -619,8 +620,8 @@ class CollateralGridRow(BaseModel):
 class CollateralComparisonRow(BaseModel):
     label: str
     asset_class: str
-    total_reserve_usd: float
-    payout_side_inventory_usd: float
+    total_reserve_usd: float | None
+    payout_side_inventory_usd: float | None
     shortfall_at_1k_bp: Optional[int] = None
     haircut_at_1k_bp: Optional[int] = None
     keeper_at_1k: bool

@@ -382,7 +382,7 @@ class ZeroIllusionBacktester:
                     ]
                 except ValueError:
                     pass
-            unclosed_dropped = raw_bar_count - len(bars)
+            unclosed_dropped = prov.unclosed_bars_dropped + raw_bar_count - len(bars)
             gaps = [b[0] - a[0] for a, b in zip(bars, bars[1:])]
             info.update(
                 seconds=sec,

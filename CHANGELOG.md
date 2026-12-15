@@ -1,5 +1,9 @@
 # Change history
 
+## 0.4.2 · 2026-12-16
+
+Split verification requires separately sourced raw and adjusted observations tied to the same mint and event. The current archive has no such pair, so its status is unknown. Missing payout inventory stays unknown in comparisons. Coverage reports bars removed at both filtering stages. Queued requests recheck the circuit before dispatch.
+
 ## 0.4.1 · 2026-12-15
 
 - **Fail-Closed Payout Composition & Policy LTV Cap Enforcement (`backend/app/collateral/engine.py`)**: Removed 50% reserve and `$500` floor fallbacks when `quote_token_liquidity_usd` or `(mint, USDC)` pair evidence is missing (`UNKNOWN`, `safe_grid_capacity_usd = 0`, `evidence_grade = INSUFFICIENT_COMPOSITION_DATA`), enforced `within_cap` on `policy_ltv_bp` (`0` on `EXCEEDS_HAIRCUT_CAP` while preserving `cash_ceiling_ltv_bp`), withheld `raw_split_invariance_verified` (`null`) unless paired raw/adjusted corporate-action series are present, and added dynamic per-asset `rfc6901_pointers`.

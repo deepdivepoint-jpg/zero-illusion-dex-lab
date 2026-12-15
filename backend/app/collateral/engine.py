@@ -13,6 +13,7 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 from app.coingecko.client import CoinGeckoOnchainClient
+from app.integrity import sha16
 from app.models import (
     CollateralComparisonRow,
     CollateralGridRow,
@@ -89,6 +90,41 @@ def empirical_cvar_95_bp(losses_bp: list[int]) -> Optional[Fraction]:
     k, r = divmod(len(losses_bp), 20)
     x = sorted(losses_bp, reverse=True)
     return Fraction(20 * sum(x[:k]) + (r * x[k] if r else 0), len(x))
+
+
+def verify_split_observations(evidence: Any, mint: str) -> bool | None:
+    """Compare separate raw and adjusted observations at one documented event."""
+    try:
+        docs = [evidence[key] for key in ("event", "raw", "adjusted")]
+        event, raw, adjusted = (doc["payload"] for doc in docs)
+        stamp = datetime.fromisoformat(event["effective_at_utc"].replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            return None
+        for doc in docs:
+            prov, payload = doc["provenance"], doc["payload"]
+            fetched = datetime.fromisoformat(prov["fetched_at_utc"].replace("Z", "+00:00"))
+            if (
+                prov.get("synthetic") is not False
+                or not prov.get("endpoint_path")
+                or sha16(payload) != prov["payload_sha256_16"]
+                or payload["mint"] != mint
+                or not stamp <= fetched <= datetime.now(timezone.utc)
+            ):
+                return None
+        if docs[1]["provenance"]["endpoint_path"] == docs[2]["provenance"]["endpoint_path"]:
+            return None
+        for obs in (raw, adjusted):
+            if datetime.fromisoformat(obs["as_of_utc"].replace("Z", "+00:00")) != stamp:
+                return None
+        mult = Fraction(str(event["ui_multiplier"]))
+        units, price, shown_units, shown_price = (
+            Fraction(str(obs[key])) for obs in (raw, adjusted) for key in ("units", "unit_price")
+        )
+        if min(mult, units, price, shown_units, shown_price) <= 0 or mult == 1:
+            return None
+        return shown_units == units * mult and shown_price * mult == price
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, ZeroDivisionError):
+        return None
 
 
 def verify_raw_split_invariance(
@@ -253,7 +289,7 @@ class CollateralHaircutEngine:
             if bm == mint and qm == USDC_MINT and t_res is not None and q_liq is not None:
                 total_res_usd = t_res
                 payout_usdc_liq = q_liq
-                base_liq_usd = b_liq if b_liq is not None else max(0.0, t_res - q_liq)
+                base_liq_usd = b_liq
                 composition_verified = True
                 pointers.append(
                     {
@@ -267,7 +303,7 @@ class CollateralHaircutEngine:
             elif qm == mint and bm == USDC_MINT and t_res is not None and b_liq is not None:
                 total_res_usd = t_res
                 payout_usdc_liq = b_liq
-                base_liq_usd = q_liq if q_liq is not None else max(0.0, t_res - b_liq)
+                base_liq_usd = q_liq
                 composition_verified = True
                 pointers.append(
                     {
@@ -316,24 +352,17 @@ class CollateralHaircutEngine:
         )
         fee_bp = 5 if req.symbol == "USDY" else 25
 
-        # Empirical split invariance requires paired raw/adjusted candle evidence + multiplier event for this symbol
-        split_ev = ((bundle.get("rwa_paired_raw_adjusted_splits") or {}).get(req.symbol)) if req.corporate_action_synced else None
-        if isinstance(split_ev, dict) and all(
-            k in split_ev for k in ("raw_units", "raw_unit_price_num", "raw_unit_price_den", "ui_multiplier")
-        ):
-            split_verified: Optional[bool] = verify_raw_split_invariance(
-                int(split_ev["raw_units"]),
-                Fraction(int(split_ev["raw_unit_price_num"]), int(split_ev["raw_unit_price_den"])),
-                Fraction(split_ev["ui_multiplier"]),
-            )
-            split_note = "Empirically verified against paired raw/adjusted corporate-action series."
+        splits = bundle.get("rwa_paired_raw_adjusted_splits")
+        evidence = splits.get(req.symbol) if isinstance(splits, dict) else None
+        split_verified = verify_split_observations(evidence, mint) if req.corporate_action_synced else None
+        if not req.corporate_action_synced:
+            split_note = "Withheld (null): corporate_action_synced is false."
+        elif split_verified is None:
+            split_note = "Withheld (null): missing independent raw, adjusted or event evidence."
+        elif split_verified:
+            split_note = "Raw and adjusted observations match the event multiplier."
         else:
-            split_verified = None
-            split_note = (
-                "Withheld (null): corporate_action_synced is false."
-                if not req.corporate_action_synced
-                else "Withheld (null): offline bundle contains a single hourly series without paired raw/adjusted split candles."
-            )
+            split_note = "Raw and adjusted observations conflict with the event multiplier."
 
         stress_tuples: list[Optional[tuple[int, int, bool]]] = []
         grid_rows: list[CollateralGridRow] = []
@@ -440,8 +469,8 @@ class CollateralHaircutEngine:
             CollateralComparisonRow(
                 label=f"{req.symbol} / USDC ({dex_id})",
                 asset_class="verified_rwa_pool",
-                total_reserve_usd=round(total_res_usd, 2) if total_res_usd is not None else 0.0,
-                payout_side_inventory_usd=round(payout_usdc_liq, 2) if payout_usdc_liq is not None else 0.0,
+                total_reserve_usd=round(total_res_usd, 2) if total_res_usd is not None else None,
+                payout_side_inventory_usd=round(payout_usdc_liq, 2) if payout_usdc_liq is not None else None,
                 shortfall_at_1k_bp=grid_rows[0].execution_shortfall_bp,
                 haircut_at_1k_bp=grid_rows[0].implied_haircut_bp,
                 keeper_at_1k=grid_rows[0].keeper_feasible,

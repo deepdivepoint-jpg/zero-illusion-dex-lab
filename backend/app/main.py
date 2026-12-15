@@ -41,7 +41,7 @@ from app.solana_rpc.parser import SolanaRpcInspector
 
 app = FastAPI(
     title="ZeroIllusion DEX Lab API",
-    version="0.4.1",
+    version="0.4.2",
     description="1-lamport Solana v1 ledger receipts, pre-sign hard-floor veto guard, RWA session×size & liquidation-adjusted collateral haircut curves, and 16-coalition Shapley stress replay powered by CoinGecko Onchain API.",
 )
 
@@ -85,7 +85,7 @@ def get_health(check_live_rpc: bool = Query(default=False)) -> dict:
     return {
         "status": "ok",
         "service": "zero-illusion-dex-lab",
-        "version": "0.4.1",
+        "version": "0.4.2",
         "active_coingecko_tier": cg_client.active_tier,
         "analyst_pro_key_configured": bool(cg_client.pro_api_key),
         "verified_snapshot_loaded": bool(snap.get("pools")),

@@ -14,7 +14,7 @@ See how much of a Solana backtest disappears after execution costs, reconcile a 
 - **Boundary:** Never signs or broadcasts transactions, never fabricates unlogged decision quotes (`null` propagated), and never equates one-shot spot stress haircuts with lending-protocol or regulatory margin settings.
 
 ## Built during Long Tail (1–15 Dec 2026 UTC)
-- **New since 1 Dec 2026:** Entire repository (`backend/app/solana_rpc`, `backend/app/backtester`, `backend/app/autopsy`, `backend/app/execution_guard`, `backend/app/collateral`, `frontend/`, and 35 automated tests).
+- **New since 1 Dec 2026:** Entire repository (`backend/app/solana_rpc`, `backend/app/backtester`, `backend/app/autopsy`, `backend/app/execution_guard`, `backend/app/collateral`, `frontend/`, and 40 automated tests).
 - **Pre-existing or shared:** None pre-existing before 1 Dec; shares only a 50-line snapshot digest verifier pattern (`integrity.py`) disclosed in [BUILD-SCOPE.md](BUILD-SCOPE.md).
 
 ## How Coingecko API is used
@@ -38,8 +38,13 @@ python3 -m venv .venv && . .venv/bin/activate && python -m pip install -e ".[dev
 (test -e .env || cp .env.example .env) && python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8010
 ```
 
-Open `http://127.0.0.1:8010`. Verified offline Replay (`bundle_sha256_16 = 7ab6cedab7d498c4`, 54 hashed payloads, `synthetic = false`) runs by default. For Live queries, set `COINGECKO_API_KEY` server-side in `.env` and restart. Run regression checks with `.venv/bin/python -m pytest -q` (`35/35` tests) and `python3 scripts/check_no_secrets.py`.
+Open `http://127.0.0.1:8010`. Verified offline Replay (`bundle_sha256_16 = 7ab6cedab7d498c4`, 54 hashed payloads, `synthetic = false`) runs by default. For Live queries, set `COINGECKO_API_KEY` server-side in `.env` and restart. Run regression checks with `.venv/bin/python -m pytest -q` (`40/40` tests) and `python3 scripts/check_no_secrets.py`.
+
+## v0.4.2 verification notes
+
+Split verification requires separately sourced raw and adjusted observations tied to the same mint and event. The current archive has no such pair, so its status is unknown. Missing payout inventory stays unknown in comparisons. Coverage reports bars removed at both filtering stages. Queued requests recheck the circuit before dispatch.
 
 ## Screenshots
+
 ![ZeroIllusion Replay Walkthrough and 16-Coalition Shapley Backtest](docs/replay.png)
 ![Liquidation-Adjusted RWA Collateral Haircut Grid and Show the API X-Ray](docs/evidence.png)

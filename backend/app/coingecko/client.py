@@ -274,6 +274,18 @@ class CoinGeckoOnchainClient:
 
             try:
                 with httpx.Client(timeout=10.0, headers=headers, follow_redirects=False) as client:
+                    # A different request may have opened the circuit during pacing.
+                    # Convert the reserved slot to an actual attempt only at dispatch.
+                    with self._live_lock:
+                        if reserved_wall in self._recent_live_timestamps:
+                            self._recent_live_timestamps.remove(reserved_wall)
+                        if time.monotonic() < self._circuit_open_until:
+                            if self._last_live_call_ts == reserved_wall:
+                                self._last_live_call_ts = max(self._recent_live_timestamps, default=0.0)
+                            raise ValueError("Live circuit paused")
+                        if len(self._recent_live_timestamps) >= 20:
+                            raise ValueError("Live rolling 60s budget reached")
+                        self._recent_live_timestamps.append(time.time())
                     resp = client.get(base_url + path)
                     with self._live_lock:
                         if resp.status_code == 429:
@@ -539,7 +551,9 @@ class CoinGeckoOnchainClient:
                         key=lambda x: x[0],
                     )
                     prov.candle_resolution_sec = 1
+                    original_count = len(candles)
                     candles = self._filter_closed_candles(candles, 1, prov.fetched_at_utc)
+                    prov.unclosed_bars_dropped = original_count - len(candles)
                     return candles, prov
             except Exception:
                 pass
@@ -567,7 +581,9 @@ class CoinGeckoOnchainClient:
             key=lambda x: x[0],
         )
         prov.candle_resolution_sec = 60
+        original_count = len(candles)
         candles = self._filter_closed_candles(candles, 60, prov.fetched_at_utc)
+        prov.unclosed_bars_dropped = original_count - len(candles)
         return candles, prov
 
     def get_pool_trades(

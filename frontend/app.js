@@ -569,8 +569,8 @@ async function runCollateralHaircut() {
     .map(c => `
       <tr>
         <td class="font-semibold text-white">${esc(c.label)}</td>
-        <td>${fmtPlainUsd(c.total_reserve_usd)}</td>
-        <td>${fmtPlainUsd(c.payout_side_inventory_usd)}</td>
+        <td>${c.total_reserve_usd == null ? "UNKNOWN" : fmtPlainUsd(c.total_reserve_usd)}</td>
+        <td>${c.payout_side_inventory_usd == null ? "UNKNOWN" : fmtPlainUsd(c.payout_side_inventory_usd)}</td>
         <td>${c.shortfall_at_1k_bp ?? "null"} bp</td>
         <td><span class="badge ${c.keeper_at_1k ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${c.keeper_at_1k ? "PASS" : "FAIL"}</span></td>
         <td class="${c.policy_ltv_at_1k_bp > 0 ? "text-emerald-300" : "text-rose-400"}">${(c.policy_ltv_at_1k_bp / 100).toFixed(2)}%</td>
