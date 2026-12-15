@@ -113,7 +113,10 @@ class CoinGeckoOnchainClient:
         raw_pro = (
             pro_api_key
             if pro_api_key is not None
-            else load_env_key_safely("CG_PRO_API_KEY")
+            else (
+                load_env_key_safely("COINGECKO_API_KEY")
+                or load_env_key_safely("CG_PRO_API_KEY")
+            )
         ).strip()
         raw_demo = (
             demo_api_key
@@ -128,6 +131,8 @@ class CoinGeckoOnchainClient:
         self.cache_db_path = cache_db_path
         self.cache_ttl_sec = cache_ttl_sec
         self._last_live_call_ts = 0.0
+        self._recent_live_timestamps: list[float] = []
+        self._circuit_open_until: float = 0.0
         self._snapshot_cache: Optional[dict[str, Any]] = None
         self._init_sqlite()
 
@@ -242,19 +247,39 @@ class CoinGeckoOnchainClient:
             if cached is not None:
                 return cached
 
+            now_mono = time.monotonic()
+            if now_mono < self._circuit_open_until:
+                raise ValueError(
+                    "Live circuit paused to protect quota. Select snapshot mode explicitly."
+                )
+            now_wall = time.time()
+            self._recent_live_timestamps = [
+                t for t in self._recent_live_timestamps if now_wall - t < 60.0
+            ]
+            if len(self._recent_live_timestamps) >= 20:
+                raise ValueError(
+                    "Live rolling 60s budget reached (20 outbound attempts). Select snapshot mode explicitly."
+                )
+
             base_url, headers, min_interval = self._base_url_and_headers()
             wait = min_interval - (time.time() - self._last_live_call_ts)
             if wait > 0:
                 time.sleep(wait)
 
             try:
-                with httpx.Client(timeout=12.0, headers=headers) as client:
+                with httpx.Client(timeout=10.0, headers=headers, follow_redirects=False) as client:
                     self._last_live_call_ts = time.time()
+                    self._recent_live_timestamps.append(self._last_live_call_ts)
                     resp = client.get(base_url + path)
                     if resp.status_code == 429:
-                        time.sleep(2.5)
-                        self._last_live_call_ts = time.time()
-                        resp = client.get(base_url + path)
+                        self._circuit_open_until = time.monotonic() + 60.0
+                        raise ValueError("Upstream 429")
+                    if resp.status_code in (401, 403):
+                        self._circuit_open_until = float("inf")
+                        raise ValueError("Upstream auth error")
+                    if resp.status_code >= 500:
+                        self._circuit_open_until = time.monotonic() + 15.0
+                        raise ValueError("Upstream 5xx")
                     resp.raise_for_status()
                     payload = resp.json()
                     now_iso = datetime.now(timezone.utc).isoformat()

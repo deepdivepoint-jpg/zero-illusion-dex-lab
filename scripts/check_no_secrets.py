@@ -10,14 +10,14 @@ PATTERNS = [
     (
         "provider credential",
         re.compile(
-            r"CG-[A-Za-z0-9_-]{16,}|xox[baprs]-[\w-]{15,}|gh[pousr]_[\w]{20,}|AKIA[A-Z0-9]{16}|https://hooks[.]slack[.]com/services/[A-Za-z0-9/]+"
+            r"(?<![A-Za-z0-9])CG-[A-Za-z0-9_-]{16,}|xox[baprs]-[\w-]{15,}|gh[pousr]_[\w]{20,}|AKIA[A-Z0-9]{16}|https://hooks[.]slack[.]com/services/[A-Za-z0-9/]+"
         ),
     ),
     ("private key", re.compile(r"BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY")),
     (
         "secret assignment",
         re.compile(
-            r"""(?i)(?:CG_PRO_API_KEY|CG_DEMO_API_KEY|HELIUS_API_KEY|PATROL_DISPATCH_TOKEN|ALERT_WEBHOOK_URL)["']?\s*[:=]\s*["']?(?!YOUR_|REPLACE_)[a-z0-9_:/.-]{12,}"""
+            r"""(?i)(?:COINGECKO_API_KEY|CG_PRO_API_KEY|CG_DEMO_API_KEY|HELIUS_API_KEY|PATROL_DISPATCH_TOKEN|ALERT_WEBHOOK_URL)["']?[ \t]*[:=][ \t]*["']?(?!YOUR_|REPLACE_)[a-z0-9_:/.-]{12,}"""
         ),
     ),
 ]

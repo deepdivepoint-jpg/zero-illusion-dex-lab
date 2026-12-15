@@ -503,11 +503,119 @@ document.querySelectorAll(".gd-preset").forEach((btn) => {
   btn.addEventListener("click", () => runGuard(btn.dataset.preset));
 });
 
+/* v0.4.0: Liquidation-Adjusted Collateral Haircut & Keeper Feasibility */
+async function runCollateralHaircut() {
+  const symbol = document.getElementById("chSymbolSelect").value || "NVDAx";
+  const stressMode = document.getElementById("chModeSelect").value || "CLOSED_STRESS";
+  const shockBp = Number(document.getElementById("chShockBp").value || 1000);
+  const capBp = Number(document.getElementById("chHaircutCapBp").value || 1700);
+  document.getElementById("chCapLabel").textContent = `${capBp.toLocaleString()} bp (${(capBp / 100).toFixed(0)}%)`;
+
+  const res = await apiPost("/api/v1/rwa/collateral-haircut", {
+    symbol,
+    stress_mode: stressMode,
+    closed_gap_shock_bp: shockBp,
+    max_haircut_cap_bp: capBp,
+  });
+
+  document.getElementById("chSummaryBar").innerHTML = `
+    <div class="bg-[#0b101b] p-3 rounded-lg border border-slate-800">
+      <div class="text-[11px] text-slate-400">Total Reserve vs. USDC Payout Side</div>
+      <div class="font-bold text-white mt-1">${fmtPlainUsd(res.total_pool_reserve_usd)} / <span class="text-emerald-300">${fmtPlainUsd(res.verified_payout_usdc_inventory_usd)}</span></div>
+    </div>
+    <div class="bg-[#0b101b] p-3 rounded-lg border border-slate-800">
+      <div class="text-[11px] text-slate-400">Stressed Payout Depth (${esc(res.stress_mode)})</div>
+      <div class="font-bold text-amber-300 mt-1">${fmtPlainUsd(res.effective_stressed_payout_depth_usd)}</div>
+    </div>
+    <div class="bg-[#0b101b] p-3 rounded-lg border border-slate-800">
+      <div class="text-[11px] text-slate-400">Keeper Max Tolerable Shortfall</div>
+      <div class="font-bold text-sky-300 mt-1">${res.keeper_max_tolerable_shortfall_bp} bp (at ${res.liquidation_bonus_bp} bp bonus)</div>
+    </div>
+    <div class="bg-[#0b101b] p-3 rounded-lg border border-slate-800">
+      <div class="text-[11px] text-slate-400">Approved Prefix Grid Capacity</div>
+      <div class="font-bold ${res.safe_grid_capacity_usd > 0 ? "text-emerald-300" : "text-rose-400"} mt-1">${fmtPlainUsd(res.safe_grid_capacity_usd)} (${esc(res.capacity_classification)})</div>
+    </div>
+  `;
+
+  const ta = res.empirical_tail_audit;
+  document.getElementById("chTailAuditNote").textContent =
+    `Empirical Tail Gate: n=${ta.completed_windows_n} non-regular closures · max observed path drop=${ta.observed_max_path_drop_bp ?? "N/A"} bp · statistical_recommended_ltv=${res.statistical_recommended_ltv_bp ?? "null"} · ${ta.note}`;
+
+  document.getElementById("chGridBody").innerHTML = res.grid
+    .map(r => `
+      <tr>
+        <td class="font-semibold text-white">${fmtPlainUsd(r.collateral_notional_usd)}</td>
+        <td>${r.price_shock_bp} bp</td>
+        <td>${r.execution_shortfall_bp ?? "null"} bp</td>
+        <td class="text-emerald-300">${r.net_liquidation_proceeds_usd !== null ? fmtPlainUsd(r.net_liquidation_proceeds_usd) : "null"}</td>
+        <td class="font-semibold ${r.implied_haircut_bp !== null && r.implied_haircut_bp <= res.max_haircut_cap_bp ? "text-emerald-300" : "text-amber-300"}">${r.implied_haircut_bp ?? "null"} bp</td>
+        <td>${r.cash_ceiling_ltv_bp !== null ? `${(r.cash_ceiling_ltv_bp / 100).toFixed(2)}% (${r.cash_ceiling_ltv_bp} bp)` : "null"}</td>
+        <td><span class="badge ${r.keeper_feasible ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${r.keeper_feasible ? "PASS" : "FAIL"}</span></td>
+        <td><span class="badge ${r.eligibility_state === "ELIGIBLE_SCENARIO" ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${(r.policy_ltv_bp / 100).toFixed(2)}% · ${esc(r.eligibility_state)}</span></td>
+      </tr>
+    `).join("");
+
+  document.getElementById("chCompareBody").innerHTML = res.cross_pool_comparison
+    .map(c => `
+      <tr>
+        <td class="font-semibold text-white">${esc(c.label)}</td>
+        <td>${fmtPlainUsd(c.total_reserve_usd)}</td>
+        <td>${fmtPlainUsd(c.payout_side_inventory_usd)}</td>
+        <td>${c.shortfall_at_1k_bp ?? "null"} bp</td>
+        <td><span class="badge ${c.keeper_at_1k ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${c.keeper_at_1k ? "PASS" : "FAIL"}</span></td>
+        <td class="${c.policy_ltv_at_1k_bp > 0 ? "text-emerald-300" : "text-rose-400"}">${(c.policy_ltv_at_1k_bp / 100).toFixed(2)}%</td>
+        <td><span class="badge ${c.safe_grid_capacity_usd > 0 ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${fmtPlainUsd(c.safe_grid_capacity_usd)} · ${esc(c.verdict)}</span></td>
+      </tr>
+    `).join("");
+}
+
+document.getElementById("runCollateralBtn").addEventListener("click", runCollateralHaircut);
+document.getElementById("chSymbolSelect").addEventListener("change", runCollateralHaircut);
+document.getElementById("chModeSelect").addEventListener("change", runCollateralHaircut);
+document.getElementById("chHaircutCapBp").addEventListener("input", runCollateralHaircut);
+
+/* Show the API (X-Ray) Overlay */
+async function setupXray() {
+  const btn = document.getElementById("xrayBtn");
+  if (!btn) return;
+  try {
+    const map = await apiGet("/static/xray.json");
+    const panels = [...document.querySelectorAll("[data-xray]")];
+    for (const el of panels) {
+      const item = map[el.dataset.xray];
+      const box = el.querySelector(".xray-trace");
+      if (!box) continue;
+      box.textContent = item
+        ? [
+            `[X-RAY] ${item.title}`,
+            `Why: ${item.why}`,
+            ...item.calls.map(c => `  -> ${c.path} | JSON Pointer: ${c.pointer} | Docs: ${c.docs}`),
+          ].join("\n")
+        : "X-Ray mapping unavailable";
+    }
+    btn.addEventListener("click", () => {
+      const on = btn.getAttribute("aria-pressed") !== "true";
+      btn.setAttribute("aria-pressed", String(on));
+      btn.textContent = on ? "Hide the API (X-Ray ON)" : "Show the API (X-Ray)";
+      for (const el of panels) {
+        const box = el.querySelector(".xray-trace");
+        if (box) box.classList.toggle("hidden", !on);
+      }
+    });
+  } catch (_e) {
+    btn.classList.add("hidden");
+  }
+}
+
 /* Bootstrap */
 (async function init() {
   try {
+    await setupXray();
     const h = await apiGet("/api/v1/health?check_live_rpc=false");
-    document.getElementById("tierBadge").textContent = `Tier: ${h.active_coingecko_tier}`;
+    const snapTs = (h.verified_snapshot_captured_at_utc || "").slice(0, 19);
+    document.getElementById("tierBadge").textContent = preferLive()
+      ? `Live · ${h.active_coingecko_tier}`
+      : `Replay · ${snapTs}Z`;
     document.getElementById("slotBadge").textContent = `Solana Slot: ${h.current_solana_slot ? h.current_solana_slot.toLocaleString() : "Snapshot Mode"}`;
 
     const cohort = await apiGet("/api/v1/cohort");
@@ -525,6 +633,7 @@ document.querySelectorAll(".gd-preset").forEach((btn) => {
       runBacktest(),
       runAutopsy(),
       runCapacity(),
+      runCollateralHaircut(),
     ]);
   } catch (err) {
     document.getElementById("btHeadline").textContent = `Startup error: ${err.message || err}`;

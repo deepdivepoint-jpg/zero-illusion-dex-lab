@@ -1,8 +1,10 @@
-"""FastAPI Server for ZeroIllusion DEX Lab v0.3.1 (Track: Trading & Financial Markets with CoinGecko Data)."""
+"""FastAPI Server for ZeroIllusion DEX Lab v0.4.0 (Track: Trading & Financial Markets with CoinGecko Data)."""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Query
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
@@ -15,6 +17,7 @@ from app.autopsy.engine import (
 )
 from app.backtester.engine import ZeroIllusionBacktester
 from app.coingecko.client import CoinGeckoOnchainClient
+from app.collateral.engine import CollateralHaircutEngine
 from app.execution_guard.engine import PreSignExecutionGuard
 from app.models import (
     AutopsyRequest,
@@ -23,6 +26,8 @@ from app.models import (
     BacktestRequest,
     CapacityCompareResponse,
     CapacityRequest,
+    CollateralHaircutRequest,
+    CollateralHaircutResponse,
     ExecutionGuardReceiptResponse,
     ExecutionGuardRequest,
     LedgerReceiptRequest,
@@ -36,12 +41,20 @@ from app.solana_rpc.parser import SolanaRpcInspector
 
 app = FastAPI(
     title="ZeroIllusion DEX Lab API",
-    version="0.3.1",
-    description="1-lamport Solana v1 ledger receipts, pre-sign hard-floor veto guard, RWA session×size execution curves, and 16-coalition Shapley stress replay powered by CoinGecko Onchain API.",
+    version="0.4.0",
+    description="1-lamport Solana v1 ledger receipts, pre-sign hard-floor veto guard, RWA session×size & liquidation-adjusted collateral haircut curves, and 16-coalition Shapley stress replay powered by CoinGecko Onchain API.",
 )
 
+public_origin = os.environ.get("PUBLIC_ORIGIN", "").rstrip("/")
+origin_parts = urlsplit(public_origin) if public_origin else None
+extra_hosts = (
+    [origin_parts.hostname]
+    if origin_parts and origin_parts.scheme == "https" and origin_parts.hostname
+    else []
+)
 app.add_middleware(
-    TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
+    TrustedHostMiddleware,
+    allowed_hosts=["127.0.0.1", "localhost", "testserver"] + extra_hosts,
 )
 
 cg_client = CoinGeckoOnchainClient()
@@ -50,6 +63,7 @@ backtester = ZeroIllusionBacktester(cg_client)
 autopsy_engine = WalletExecutionAutopsy(cg_client, rpc_inspector)
 capacity_sizer = CrossAssetCapacitySizer(cg_client, rpc_inspector)
 rwa_analyzer = RwaSessionSizeAnalyzer(cg_client)
+collateral_engine = CollateralHaircutEngine(cg_client)
 execution_guard = PreSignExecutionGuard()
 
 
@@ -71,7 +85,7 @@ def get_health(check_live_rpc: bool = Query(default=False)) -> dict:
     return {
         "status": "ok",
         "service": "zero-illusion-dex-lab",
-        "version": "0.3.1",
+        "version": "0.4.0",
         "active_coingecko_tier": cg_client.active_tier,
         "analyst_pro_key_configured": bool(cg_client.pro_api_key),
         "verified_snapshot_loaded": bool(snap.get("pools")),
@@ -135,6 +149,19 @@ def evaluate_rwa_session_size(req: RwaSessionSizeRequest) -> RwaSessionSizeRespo
         raise HTTPException(
             status_code=400,
             detail="RWA session×size evaluation failed. Check inputs.",
+        ) from exc
+
+
+@app.post("/api/v1/rwa/collateral-haircut", response_model=CollateralHaircutResponse)
+def evaluate_rwa_collateral_haircut(
+    req: CollateralHaircutRequest,
+) -> CollateralHaircutResponse:
+    try:
+        return collateral_engine.evaluate(req)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Collateral haircut evaluation failed. Check inputs.",
         ) from exc
 
 

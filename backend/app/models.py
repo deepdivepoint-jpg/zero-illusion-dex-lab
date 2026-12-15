@@ -572,3 +572,90 @@ class CapacityCompareResponse(BaseModel):
     recommended_max_valid_slot: Optional[int] = None
     pools: list[PoolCapacityCurve]
     provenance: list[DataProvenance]
+
+
+class CollateralHaircutRequest(BaseModel, allow_inf_nan=False):
+    symbol: Literal["NVDAx", "AAPLx", "TSLAx", "SPYx", "GLDx", "USDY", "PAXG"] = "NVDAx"
+    stress_mode: Literal["NOW_OPEN", "CLOSED_STRESS"] = "CLOSED_STRESS"
+    closed_gap_shock_bp: int = Field(default=1000, ge=0, le=5000)
+    closed_depth_retention_ratio: float = Field(default=0.28, ge=0.05, le=1.0)
+    max_haircut_cap_bp: int = Field(default=1700, ge=100, le=9000)
+    cash_buffer_bp: int = Field(default=500, ge=0, le=3000)
+    liquidation_bonus_bp: int = Field(default=500, ge=0, le=3000)
+    fixed_fee_usd: int = Field(default=0, ge=0, le=500)
+    corporate_action_synced: bool = True
+
+
+class EmpiricalTailAudit(BaseModel):
+    completed_windows_n: int
+    tail_mass_k_at_95: float
+    min_required_tail_mass_k: float
+    statistical_tail_gate_passed: bool
+    observed_max_gap_bp: Optional[int] = None
+    observed_max_path_drop_bp: Optional[int] = None
+    empirical_cvar95_path_bp: Optional[int] = None
+    note: str
+
+
+class CollateralGridRow(BaseModel):
+    collateral_notional_usd: int
+    price_shock_bp: int
+    execution_shortfall_bp: Optional[int] = None
+    post_shock_fair_value_usd: float
+    net_liquidation_proceeds_usd: Optional[float] = None
+    implied_haircut_bp: Optional[int] = None
+    cash_ceiling_ltv_bp: Optional[int] = None
+    keeper_feasible: bool
+    policy_ltv_bp: int
+    eligibility_state: Literal[
+        "ELIGIBLE_SCENARIO",
+        "EXCEEDS_HAIRCUT_CAP",
+        "INELIGIBLE",
+        "UNKNOWN",
+    ]
+    reason: str
+
+
+class CollateralComparisonRow(BaseModel):
+    label: str
+    asset_class: str
+    total_reserve_usd: float
+    payout_side_inventory_usd: float
+    shortfall_at_1k_bp: Optional[int] = None
+    haircut_at_1k_bp: Optional[int] = None
+    keeper_at_1k: bool
+    policy_ltv_at_1k_bp: int
+    safe_grid_capacity_usd: int
+    verdict: str
+
+
+class CollateralHaircutResponse(BaseModel):
+    symbol: str
+    mint: str
+    pool_address: str
+    dex_id: str
+    token_program: str
+    issuer_freeze_authority_present: bool
+    evidence_grade: Literal[
+        "TAPE_AND_COMPOSITION_PROXY",
+        "QUOTE_SNAPSHOT",
+        "SIMULATED_FULL_FILL",
+    ]
+    stress_mode: str
+    total_pool_reserve_usd: float
+    verified_payout_usdc_inventory_usd: float
+    verified_base_inventory_usd: float
+    effective_stressed_payout_depth_usd: float
+    max_haircut_cap_bp: int
+    cash_buffer_bp: int
+    liquidation_bonus_bp: int
+    keeper_max_tolerable_shortfall_bp: float
+    statistical_recommended_ltv_bp: Optional[int] = None
+    safe_grid_capacity_usd: int
+    capacity_classification: str
+    raw_split_invariance_verified: bool
+    empirical_tail_audit: EmpiricalTailAudit
+    grid: list[CollateralGridRow]
+    cross_pool_comparison: list[CollateralComparisonRow]
+    methodology_disclaimer: str
+    provenance: list[DataProvenance]

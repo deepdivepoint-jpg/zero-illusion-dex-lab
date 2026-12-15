@@ -1,0 +1,71 @@
+{
+  "hero-walkthrough": {
+    "title": "ZeroIllusion · End-to-End Receipt -> RWA Session -> Pre-Sign Guard",
+    "why": "Combines finalized Solana v1 transaction accounting with CoinGecko RWA pool composition and deterministic hard-floor pre-sign veto.",
+    "calls": [
+      {
+        "path": "Solana RPC getTransaction (maxSupportedTransactionVersion=1, commitment=finalized)",
+        "pointer": "/result/meta/postTokenBalances",
+        "docs": "https://solana.com/docs/rpc/http/gettransaction"
+      },
+      {
+        "path": "/onchain/networks/solana/pools/multi/{addresses}?include_composition=true",
+        "pointer": "/data/0/attributes/quote_token_liquidity_usd",
+        "docs": "https://docs.coingecko.com/reference/pools-addresses"
+      }
+    ]
+  },
+  "shapley-backtest": {
+    "title": "ZeroIllusion · 16-Coalition Shapley Backtest Gap",
+    "why": "Second-level and minute Pool OHLCV feed both baseline and funded stress simulations; exact 16-coalition Shapley attribution isolates dead-pool inclusion, slot delay, CPMM depth, and fee drag.",
+    "calls": [
+      {
+        "path": "/onchain/pools/megafilter",
+        "pointer": "/data/0/attributes/reserve_in_usd",
+        "docs": "https://docs.coingecko.com/reference/pools-megafilter"
+      },
+      {
+        "path": "/onchain/networks/solana/pools/{pool}/ohlcv/second?aggregate=1",
+        "pointer": "/data/attributes/ohlcv_list",
+        "docs": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address"
+      }
+    ]
+  },
+  "swap-autopsy": {
+    "title": "ZeroIllusion · Wallet Direct-Join & TapeProxy Autopsy",
+    "why": "Pool trade tape and wallet trade endpoints supply slot-ordered swaps for Theil-Sen effective depth estimation while keeping unlogged decision quotes null.",
+    "calls": [
+      {
+        "path": "/onchain/networks/solana/wallets/{address}/trades",
+        "pointer": "/data/0/attributes/tx_hash",
+        "docs": "https://docs.coingecko.com/reference/wallet-trades"
+      },
+      {
+        "path": "/onchain/networks/solana/pools/{pool}/trades",
+        "pointer": "/data/0/attributes/block_number",
+        "docs": "https://docs.coingecko.com/reference/pool-trades-contract-address"
+      }
+    ]
+  },
+  "collateral-haircut": {
+    "title": "ZeroIllusion · Liquidation-Adjusted Collateral Haircut & Keeper Feasibility",
+    "why": "Payout-side USDC inventory from multi-pool composition and non-regular hourly OHLCV windows drive exact integer-bp recovery ceilings and keeper participation gates.",
+    "calls": [
+      {
+        "path": "/rwas/{id}?tokens=true&tokenized_market_data=true",
+        "pointer": "/tokens/0/platforms/solana",
+        "docs": "https://docs.coingecko.com/reference/rwas-id"
+      },
+      {
+        "path": "/onchain/networks/solana/pools/multi/{addresses}?include_composition=true",
+        "pointer": "/data/0/attributes/quote_token_liquidity_usd",
+        "docs": "https://docs.coingecko.com/reference/pools-addresses"
+      },
+      {
+        "path": "/onchain/networks/solana/pools/{pool}/ohlcv/hour?aggregate=1",
+        "pointer": "/data/attributes/ohlcv_list",
+        "docs": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address"
+      }
+    ]
+  }
+}

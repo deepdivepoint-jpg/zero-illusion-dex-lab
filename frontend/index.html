@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZeroIllusion DEX Lab v0.3 — Solana v1 Ledger Receipt, RWA Session×Size &amp; Pre-Sign Veto</title>
+  <title>ZeroIllusion DEX Lab v0.4.0 — Solana v1 Ledger Receipt, RWA Collateral Haircut &amp; Pre-Sign Veto</title>
   <link rel="stylesheet" href="/static/terminal.css" />
   <style>
     :root {
@@ -77,16 +77,19 @@
         <div class="w-9 h-9 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold mono">0I</div>
         <div>
           <div class="flex items-center gap-2">
-            <h1 class="text-base font-bold tracking-tight text-white">ZeroIllusion DEX Lab <span class="mono text-xs text-emerald-400">v0.3</span></h1>
-            <span class="badge bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">CoinGecko Onchain API × Solana v1</span>
+            <h1 class="text-base font-bold tracking-tight text-white">ZeroIllusion DEX Lab <span class="mono text-xs text-emerald-400">v0.4.0</span></h1>
+            <span class="badge bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Powered by <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer" class="underline ml-1">Coingecko</a></span>
           </div>
-          <p class="text-xs text-slate-400">1-lamport ledger receipts, RWA session×size execution curves &amp; pre-sign hard-floor veto</p>
+          <p class="text-xs text-slate-400">Simulated returns, cost estimates, attribution &amp; collateral haircuts are calculated by ZeroIllusion, not Coingecko fields. Not realized P&amp;L.</p>
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2.5 text-xs">
-        <div id="tierBadge" class="badge bg-slate-800 text-slate-300 border border-slate-700 mono">API: checking...</div>
+        <div id="tierBadge" class="badge bg-slate-800 text-slate-300 border border-slate-700 mono">Replay · checking...</div>
         <div id="slotBadge" class="badge bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 mono">Solana Slot: --</div>
+        <button type="button" id="xrayBtn" aria-pressed="false" class="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 font-semibold mono">
+          Show the API (X-Ray)
+        </button>
         <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 cursor-pointer text-slate-300">
           <input type="checkbox" id="preferLiveToggle" class="accent-emerald-500" />
           <span>Live API Query</span>
@@ -103,7 +106,8 @@
 
   <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
     <!-- PRIMARY JUDGE FLOW: RECEIPT -> RWA SESSION x SIZE -> PRE-SIGN VETO -->
-    <section id="hero-receipt-pipeline" class="space-y-4">
+    <section id="hero-receipt-pipeline" data-xray="hero-walkthrough" class="space-y-4">
+      <pre class="xray-trace hidden mono text-[11px] bg-amber-950/40 border border-amber-500/40 text-amber-200 p-3 rounded-lg whitespace-pre-wrap"></pre>
       <div class="card p-4 border-emerald-500/40 bg-[#0c1424]">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
@@ -209,11 +213,12 @@
     <div class="border-b border-slate-800 flex gap-2 overflow-x-auto">
       <button class="tab-btn active" data-tab="backtest">1. 16-Coalition Shapley Stress Replay</button>
       <button class="tab-btn" data-tab="autopsy">2. Wallet Direct-Join &amp; TapeProxy Autopsy</button>
-      <button class="tab-btn" data-tab="capacity">3. Cross-Asset Capacity &amp; RWA Size Table</button>
+      <button class="tab-btn" data-tab="capacity">3. RWA Collateral Haircut &amp; Capacity Sizer</button>
     </div>
 
     <!-- TAB 1: BACKTESTER -->
-    <section id="tab-backtest" class="space-y-5">
+    <section id="tab-backtest" data-xray="shapley-backtest" class="space-y-5">
+      <pre class="xray-trace hidden mono text-[11px] bg-amber-950/40 border border-amber-500/40 text-amber-200 p-3 rounded-lg whitespace-pre-wrap"></pre>
       <div class="card p-4">
         <div class="flex flex-wrap items-end justify-between gap-4">
           <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 flex-1">
@@ -341,7 +346,8 @@
     </section>
 
     <!-- TAB 2: WALLET & MEV AUTOPSY -->
-    <section id="tab-autopsy" class="space-y-5 hidden">
+    <section id="tab-autopsy" data-xray="swap-autopsy" class="space-y-5 hidden">
+      <pre class="xray-trace hidden mono text-[11px] bg-amber-950/40 border border-amber-500/40 text-amber-200 p-3 rounded-lg whitespace-pre-wrap"></pre>
       <div class="card p-4">
         <div class="grid sm:grid-cols-4 gap-3 items-end">
           <div>
@@ -407,7 +413,95 @@
     </section>
 
     <!-- TAB 3: CAPACITY SIZER & RWA TABLE -->
-    <section id="tab-capacity" class="space-y-5 hidden">
+    <section id="tab-capacity" data-xray="collateral-haircut" class="space-y-5 hidden">
+      <pre class="xray-trace hidden mono text-[11px] bg-amber-950/40 border border-amber-500/40 text-amber-200 p-3 rounded-lg whitespace-pre-wrap"></pre>
+
+      <!-- v0.4.0 KILLER EDGE: Liquidation-Adjusted Collateral Haircut & Keeper Feasibility -->
+      <div class="card p-5 border-emerald-500/40 bg-[#0c1424] space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">v0.4.0 DeFi Risk Engine · Liquidation-Adjusted Onchain Collateral Haircut &amp; Keeper Gate</span>
+            <p class="text-xs text-slate-300 mt-0.5">Measures one-shot spot liquidation recovery ceilings on verified payout-side USDC inventory (<code class="mono">include_composition=true</code>) and checks whether a liquidator earns enough bonus to execute.</p>
+          </div>
+          <div class="text-[11px] text-slate-400 mono">
+            Powered by <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener noreferrer" class="text-emerald-300 underline">Coingecko API</a> · Derived by ZeroIllusion
+          </div>
+        </div>
+
+        <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Collateral Asset</label>
+            <select id="chSymbolSelect" class="w-full mono text-xs">
+              <option value="NVDAx">NVDAx / USDC</option>
+              <option value="SPYx">SPYx / USDC</option>
+              <option value="TSLAx">TSLAx / USDC</option>
+              <option value="AAPLx">AAPLx / USDC</option>
+              <option value="GLDx">GLDx / USDC</option>
+              <option value="USDY">USDY / USDC</option>
+              <option value="PAXG">PAXG / USDC</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Liquidation Regime</label>
+            <select id="chModeSelect" class="w-full mono text-xs">
+              <option value="CLOSED_STRESS">CLOSED_STRESS (Weekend/Gap)</option>
+              <option value="NOW_OPEN">NOW_OPEN (Immediate Spot)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Closed Gap Shock (bp)</label>
+            <input id="chShockBp" type="number" value="1000" min="0" max="4000" step="100" class="w-full mono text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Max Haircut Cap: <span id="chCapLabel" class="text-emerald-300 font-bold">1,700 bp (17%)</span></label>
+            <input id="chHaircutCapBp" type="range" value="1700" min="800" max="3500" step="100" class="w-full accent-emerald-500" />
+          </div>
+          <div>
+            <button id="runCollateralBtn" class="w-full px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs">
+              Evaluate Haircut Grid
+            </button>
+          </div>
+        </div>
+
+        <div id="chSummaryBar" class="grid sm:grid-cols-4 gap-3 text-xs mono"></div>
+        <div id="chTailAuditNote" class="text-xs mono text-amber-200 bg-amber-950/30 border border-amber-500/30 p-2.5 rounded-lg"></div>
+
+        <div class="overflow-x-auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Pre-Shock Collateral ($)</th>
+                <th>Gap Shock</th>
+                <th>Exec Shortfall</th>
+                <th>Net Proceeds ($)</th>
+                <th>Implied Haircut</th>
+                <th>Cash Ceiling LTV</th>
+                <th>Keeper Feasible (500 bp Bonus)</th>
+                <th>Policy LTV / Verdict</th>
+              </tr>
+            </thead>
+            <tbody id="chGridBody" class="mono"></tbody>
+          </table>
+        </div>
+
+        <div class="overflow-x-auto pt-2 border-t border-slate-800">
+          <div class="text-xs font-semibold text-slate-300 mb-2">Cross-Market Collateral Eligibility Benchmark (Verified RWA vs. Distressed Long-Tail Pools at $1,000)</div>
+          <table>
+            <thead>
+              <tr>
+                <th>Pool</th>
+                <th>Total Reserve ($)</th>
+                <th>Payout-Side Inventory ($)</th>
+                <th>$1k Shortfall</th>
+                <th>$1k Keeper</th>
+                <th>$1k Policy LTV</th>
+                <th>Approved Grid Capacity</th>
+              </tr>
+            </thead>
+            <tbody id="chCompareBody" class="mono"></tbody>
+          </table>
+        </div>
+      </div>
       <div class="card p-4 flex flex-wrap items-end justify-between gap-4">
         <div class="flex flex-wrap gap-4 items-end">
           <div>
@@ -475,6 +569,15 @@
       </div>
     </section>
   </main>
+
+  <footer class="max-w-7xl mx-auto px-4 py-6 border-t border-slate-800/80 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
+    <div>
+      Powered by <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer" class="text-emerald-300 underline">Coingecko</a> &amp; <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener noreferrer" class="text-emerald-300 underline">Coingecko API</a> · Independent project. No endorsement implied.
+    </div>
+    <div class="mono text-[11px] text-slate-500">
+      Simulated returns, cost estimates, attribution &amp; collateral haircuts are calculated by ZeroIllusion, not Coingecko fields.
+    </div>
+  </footer>
 
   <!-- SHA-256 Provenance Modal -->
   <div id="provModal" class="fixed inset-0 bg-black/75 z-50 hidden items-center justify-center p-4">

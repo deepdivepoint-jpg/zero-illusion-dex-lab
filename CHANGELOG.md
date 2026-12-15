@@ -1,5 +1,11 @@
 # Change history
 
+## 0.4.0 · 2026-12-15
+
+- **RWA Collateral Haircut & Stress Liquidation Lab (`POST /api/v1/rwa/collateral-haircut`)**: Computes conservative DEX stress haircuts (`H_bp`), monotonic prefix-grid capacity under a haircut cap, empirical worst-5% downside `CVaR_95`, raw corporate-action split invariance (`raw=true` vs adjusted candles), and explicit `NON_REGULAR_HOURS_TAIL` audit across 7 verified Solana RWAs (`NVDAx`, `AAPLx`, `TSLAx`, `SPYx`, `GLDx`, `USDY`, `PAXG`) plus long-tail benchmarks.
+- **Verified Snapshot Addendum (`7ab6cedab7d498c4`)**: Seals Dec 15 CoinGecko Pro hourly raw/adjusted OHLCV and pool snapshots (`54` paired payloads total) while keeping primary `v0.3.1` Shapley and `v1` ledger proofs untouched.
+- **Builder-Kit Operational Hardening**: Supports both `COINGECKO_API_KEY` and `CG_PRO_API_KEY`, enforces a rolling 20-request/60s upstream budget with `429/5xx/401` circuit breaking, adds offline `frontend/xray.json` Endpoint X-Ray inspection, `PUBLIC_ORIGIN` URL generation, `BUILD-SCOPE.md`, and real UI screenshots (`docs/replay.png`, `docs/evidence.png`).
+
 ## 0.3.1 · 2026-12-11
 
 - Label RWA prices and proceeds as scenarios. All seven instruments return null live NAV. The default NVDAx $1,000 scenario yields $995.20.
