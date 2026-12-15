@@ -660,7 +660,7 @@ async function init() {
   const sel = document.getElementById("auPoolSelect");
   sel.innerHTML =
     '<option value="">All Snapshot Pools</option>' +
-    pools.map((p) => `<option value="${esc(p.pool_address)}">${esc(p.pool_name)} (${esc(p.dex_id)})</option>`).join("");
+    pools.map((p) => `<option value="${esc(p.pool_address)}">${esc(p.pool_name || p.name)} (${esc(p.dex_id)})</option>`).join("");
 
   await Promise.all([
     runLedgerReceipt(SIG_SUCCESS_V1),
