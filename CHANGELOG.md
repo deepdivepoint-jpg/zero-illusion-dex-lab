@@ -1,5 +1,10 @@
 # Change history
 
+## 0.4.1 · 2026-12-15
+
+- **Fail-Closed Payout Composition & Policy LTV Cap Enforcement (`backend/app/collateral/engine.py`)**: Removed 50% reserve and `$500` floor fallbacks when `quote_token_liquidity_usd` or `(mint, USDC)` pair evidence is missing (`UNKNOWN`, `safe_grid_capacity_usd = 0`, `evidence_grade = INSUFFICIENT_COMPOSITION_DATA`), enforced `within_cap` on `policy_ltv_bp` (`0` on `EXCEEDS_HAIRCUT_CAP` while preserving `cash_ceiling_ltv_bp`), withheld `raw_split_invariance_verified` (`null`) unless paired raw/adjusted corporate-action series are present, and added dynamic per-asset `rfc6901_pointers`.
+- **Orthogonal DEX Fee Switch & Closed-Bar `fetched_at_utc` Cutoff (`backend/app/backtester/engine.py`, `coingecko/client.py`)**: Applied bilateral DEX pool fees independently of `sw_depth` in the 16-coalition Shapley decomposition (preserving baseline `-$200.00`, full realism `-$661.6447`, and total gap `$461.6447`), filtered unclosed trailing bars past `fetched_at_utc`, added `threading.Lock` around live 20-call/60s budget reservation, preserved `v040_rwa_collateral_bundle` in recapture scripts, and cleared all `ruff check` findings (`0` errors).
+
 ## 0.4.0 · 2026-12-15
 
 - **RWA Collateral Haircut & Stress Liquidation Lab (`POST /api/v1/rwa/collateral-haircut`)**: Computes conservative DEX stress haircuts (`H_bp`), monotonic prefix-grid capacity under a haircut cap, empirical worst-5% downside `CVaR_95`, raw corporate-action split invariance (`raw=true` vs adjusted candles), and explicit `NON_REGULAR_HOURS_TAIL` audit across 7 verified Solana RWAs (`NVDAx`, `AAPLx`, `TSLAx`, `SPYx`, `GLDx`, `USDY`, `PAXG`) plus long-tail benchmarks.

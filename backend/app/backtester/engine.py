@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
+from datetime import datetime
 from itertools import groupby
 import heapq
 import math
@@ -112,7 +113,11 @@ def _candidates_switches(
             continue
         spot = bars[j][1]
         fee = landed[1] if sw_fees else 0.0
-        tokens = buy_tokens(size, spot, landed[0], fee) if sw_depth else size / spot
+        tokens = (
+            buy_tokens(size, spot, landed[0], fee)
+            if sw_depth
+            else (size * (1.0 - fee)) / spot
+        )
         entry = size / tokens
         stop = entry * (1 - req.stop_loss_pct / 100)
         take = entry * (1 + req.take_profit_pct / 100)
@@ -146,7 +151,8 @@ def _candidates_switches(
             proceeds = sell_usd(tokens, raw, final[0], exit_fee)
             exit_impact = 1 - proceeds / (tokens * raw * (1 - exit_fee))
         else:
-            proceeds = tokens * raw
+            exit_fee = final[1] if sw_fees else 0.0
+            proceeds = tokens * raw * (1.0 - exit_fee)
             exit_impact = 0.0
         yield dict(
             pool=pool,
@@ -361,10 +367,28 @@ class ZeroIllusionBacktester:
                 info["excluded"] = "OHLCV unavailable"
                 continue
             sec = prov.candle_resolution_sec
+            raw_bar_count = len(bars)
+            if sec and getattr(prov, "fetched_at_utc", None):
+                try:
+                    cutoff_ts = int(
+                        datetime.fromisoformat(
+                            str(prov.fetched_at_utc).replace("Z", "+00:00")
+                        ).timestamp()
+                    )
+                    bars = [
+                        b
+                        for b in bars
+                        if closed_bar_visible(int(b[0]), int(sec), cutoff_ts, cutoff_ts)
+                    ]
+                except ValueError:
+                    pass
+            unclosed_dropped = raw_bar_count - len(bars)
             gaps = [b[0] - a[0] for a, b in zip(bars, bars[1:])]
             info.update(
                 seconds=sec,
                 bars=len(bars),
+                unclosed_bars_dropped=unclosed_dropped,
+                arrival_model="closed_bar_at_or_before_fetched_at_utc",
                 max_gap_sec=max(gaps, default=None),
                 sha16=prov.payload_sha256_16,
                 assumed_reserve_usd=pool.reserve_in_usd

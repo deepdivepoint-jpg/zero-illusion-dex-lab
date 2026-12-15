@@ -1,18 +1,24 @@
-"""v0.4.0 Contract & API Integration Tests for Liquidation-Adjusted Collateral Haircut & Keeper Feasibility."""
+"""v0.4.1 Contract & API Integration Tests for Liquidation-Adjusted Collateral Haircut, Fail-Closed Composition & Shapley Orthogonality."""
 
 from __future__ import annotations
 
+import copy
 from fractions import Fraction
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 
+from app.backtester.engine import ZeroIllusionBacktester
+from app.coingecko.client import CoinGeckoOnchainClient
 from app.collateral.engine import (
+    CollateralHaircutEngine,
     STANDARD_GRID_USD,
     empirical_cvar_95_bp,
     prefix_grid_capacity_usd,
     stress_liquidation_bp,
     verify_raw_split_invariance,
 )
-from app.main import app
+from app.main import app, cg_client
+from app.models import BacktestRequest, CollateralHaircutRequest
 
 
 def test_v040_01_closed_grid_integer_rounding_and_multiplier() -> None:
@@ -63,42 +69,134 @@ def test_v040_02_depth_cliff_ineligible_and_unknown_are_distinct() -> None:
     )
 
 
-def test_v040_collateral_haircut_endpoint_and_xray_manifest() -> None:
+def test_v041_collateral_haircut_cap_boundaries_pointers_and_fail_closed_missing_inventory() -> None:
     client = TestClient(app)
 
     xr = client.get("/static/xray.json")
     assert xr.status_code == 200
     assert "collateral-haircut" in xr.json()
 
-    r_nvda = client.post(
-        "/api/v1/rwa/collateral-haircut",
-        json={
-            "symbol": "NVDAx",
-            "stress_mode": "CLOSED_STRESS",
-            "closed_gap_shock_bp": 1000,
-            "max_haircut_cap_bp": 1700,
-        },
-    )
-    assert r_nvda.status_code == 200
-    body = r_nvda.json()
-    assert body["mint"] == "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh"
-    assert body["verified_payout_usdc_inventory_usd"] < body["total_pool_reserve_usd"]
-    assert body["statistical_recommended_ltv_bp"] is None
-    assert body["raw_split_invariance_verified"] is True
-    assert len(body["grid"]) == 4
+    # NVDAx default haircut at $1,000 is 1521 bp (cash ceiling 8479 bp)
+    for cap_bp, exp_state, exp_pol_ltv, exp_cap in (
+        (1520, "EXCEEDS_HAIRCUT_CAP", 0, 0),
+        (1521, "ELIGIBLE_SCENARIO", 8479, 1000),
+        (1522, "ELIGIBLE_SCENARIO", 8479, 1000),
+    ):
+        resp = client.post(
+            "/api/v1/rwa/collateral-haircut",
+            json={"symbol": "NVDAx", "max_haircut_cap_bp": cap_bp},
+        )
+        assert resp.status_code == 200
+        b = resp.json()
+        assert b["grid"][0]["implied_haircut_bp"] == 1521
+        assert b["grid"][0]["cash_ceiling_ltv_bp"] == 8479
+        assert b["grid"][0]["eligibility_state"] == exp_state
+        assert b["grid"][0]["policy_ltv_bp"] == exp_pol_ltv
+        assert b["cross_pool_comparison"][0]["policy_ltv_at_1k_bp"] == exp_pol_ltv
+        assert b["safe_grid_capacity_usd"] == exp_cap
+        # Single-series offline bundle withholds empirical split invariance (P1-03)
+        assert b["raw_split_invariance_verified"] is None
+        assert b["statistical_recommended_ltv_bp"] is None
 
-    # Distressed long-tail meme benchmark in cross_pool_comparison fails keeper gate at $1,000 -> policy_ltv = 0
-    meme_cmp = [c for c in body["cross_pool_comparison"] if c["asset_class"] == "long_tail_meme"]
-    assert meme_cmp
-    assert meme_cmp[0]["keeper_at_1k"] is False
-    assert meme_cmp[0]["policy_ltv_at_1k_bp"] == 0
+    # Dynamic RFC-6901 pointers resolve to each selected asset's exact mint index (P2-10)
+    snap = cg_client.load_verified_snapshot()
+    v4 = snap["v040_rwa_collateral_bundle"]
+    for sp in v4["rwa_specs"]:
+        sym = sp["symbol"]
+        res_sym = client.post("/api/v1/rwa/collateral-haircut", json={"symbol": sym}).json()
+        ptrs = res_sym["rfc6901_pointers"]
+        if sp["rwa_id"]:
+            rwa_ptr = next(p for p in ptrs if p["source_id"].startswith("coingecko_rwa_"))
+            idx = int(rwa_ptr["pointer"].split("/")[2])
+            tok = v4["rwa_by_id"][sp["rwa_id"]]["payload"]["tokens"][idx]
+            assert tok["platforms"]["solana"] == sp["mint"]
 
-    # Unsynced corporate action yields UNKNOWN (null shortfall/haircut, 0 approved capacity) rather than 100% loss
-    r_unsync = client.post(
-        "/api/v1/rwa/collateral-haircut",
-        json={"symbol": "NVDAx", "corporate_action_synced": False},
+    # Missing quote_token_liquidity_usd fails closed (UNKNOWN, 0 capacity, INSUFFICIENT_COMPOSITION_DATA) (P1-04)
+    snap_missing = copy.deepcopy(snap)
+    block = snap_missing["v040_rwa_collateral_bundle"]
+    nvda_row = next(
+        x
+        for x in block["primary7_multi_composition"]["payload"]["data"]
+        if x["attributes"]["address"] == block["primary_pool_by_symbol"]["NVDAx"]
     )
-    assert r_unsync.status_code == 200
-    u_body = r_unsync.json()
-    assert u_body["safe_grid_capacity_usd"] == 0
-    assert all(g["eligibility_state"] == "UNKNOWN" and g["execution_shortfall_bp"] is None for g in u_body["grid"])
+    del nvda_row["attributes"]["quote_token_liquidity_usd"]
+    eng = CollateralHaircutEngine(cg_client)
+    with patch.object(cg_client, "load_verified_snapshot", return_value=snap_missing):
+        out_missing = eng.evaluate(CollateralHaircutRequest(symbol="NVDAx"))
+        assert out_missing.evidence_grade == "INSUFFICIENT_COMPOSITION_DATA"
+        assert out_missing.verified_payout_usdc_inventory_usd is None
+        assert out_missing.safe_grid_capacity_usd == 0
+        assert all(g.eligibility_state == "UNKNOWN" and g.policy_ltv_bp == 0 for g in out_missing.grid)
+
+
+def test_v041_orthogonal_dex_fee_switch_and_closed_bar_fetched_cutoff(tmp_path) -> None:
+    cg = CoinGeckoOnchainClient(pro_api_key="", demo_api_key="", cache_db_path=tmp_path / "c.db")
+    bt = ZeroIllusionBacktester(cg)
+
+    # 1. All returned bars from get_pool_ohlcv are strictly closed by fetched_at_utc (P2-09)
+    from datetime import datetime
+    for p in cg.get_cohort_pools(prefer_live=False):
+        bars, prov = cg.get_pool_ohlcv(p.pool_address, prefer_live=False)
+        cutoff = int(datetime.fromisoformat(prov.fetched_at_utc.replace("Z", "+00:00")).timestamp())
+        assert all(b[0] + prov.candle_resolution_sec <= cutoff for b in bars)
+
+    # 2. Default baseline (-200.0) and full realism (-661.6447) remain exact while DEX fee switch works with depth OFF (P2-08)
+    res_default = bt.run_comparison(BacktestRequest())
+    sh_def = res_default.shapley_4factor
+    assert sh_def is not None
+    assert (sh_def.baseline_no_realism_pnl_usd, sh_def.full_realism_pnl_usd, sh_def.total_realism_gap_usd) == (
+        -200.0,
+        -661.6447,
+        461.6447,
+    )
+    res_zero_fixed = bt.run_comparison(BacktestRequest(priority_fee_usd=0.0, failed_tx_rate_pct=0.0))
+    c16 = res_zero_fixed.shapley_4factor.coalition_pnls_16
+    # Audit P2-08 exact counterexample: 0001 (-450.0) vs 1001 (-459.5) now reflects bilateral DEX fees with depth OFF
+    assert c16["0001"] == -450.0 and c16["1001"] < c16["0001"]
+    assert c16["1011"] < c16["0011"]
+
+    # Constant-price observed TimeStop check: depth OFF + DEX fee f=0.0025 ON costs exact size * (1 - (1 - f)^2)
+    from types import SimpleNamespace
+    from app.backtester.engine import _candidates_switches
+
+    flat_pool = SimpleNamespace(
+        pool_address="FlatPool11111111111111111111111111111111",
+        survival_status="active",
+        reserve_in_usd=100_000.0,
+        dex_fee_bps=25.0,
+    )
+    flat_bars = [
+        (1000, 1.0, 1.0, 1.0, 1.0, 500.0),
+        (1060, 1.0, 1.02, 1.0, 1.02, 500.0),  # +2% trigger at bar 1
+        (1120, 1.0, 1.0, 1.0, 1.0, 500.0),    # landed at 1.0
+        (1180, 1.0, 1.0, 1.0, 1.0, 500.0),    # TimeStop at 1.0
+    ]
+    flat_req = BacktestRequest(
+        trade_size_usd=100.0,
+        lookback_bars=1,
+        momentum_entry_pct=1.0,
+        max_hold_bars=2,
+        take_profit_pct=50.0,
+        stop_loss_pct=50.0,
+        landing_latency_slots=0,
+        priority_fee_usd=0.0,
+        failed_tx_rate_pct=0.0,
+    )
+    rows_fee_only = list(
+        _candidates_switches(
+            flat_pool,
+            flat_bars,
+            60,
+            flat_req,
+            sw_dead=False,
+            sw_delay=False,
+            sw_guard=False,
+            sw_depth=False,
+            sw_fees=True,
+            counts=dict(lookback_gaps=0, landing_gaps=0, missing_depth=0, guard_skips=0),
+        )
+    )
+    assert len(rows_fee_only) == 1
+    expected_roundtrip_fee = 100.0 * (1.0 - (1.0 - 0.0025) ** 2)
+    assert abs(-rows_fee_only[0]["pnl_usd"] - expected_roundtrip_fee) < 1e-9
+

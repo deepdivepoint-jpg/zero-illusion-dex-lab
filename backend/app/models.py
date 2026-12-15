@@ -640,12 +640,14 @@ class CollateralHaircutResponse(BaseModel):
         "TAPE_AND_COMPOSITION_PROXY",
         "QUOTE_SNAPSHOT",
         "SIMULATED_FULL_FILL",
+        "INSUFFICIENT_COMPOSITION_DATA",
     ]
     stress_mode: str
-    total_pool_reserve_usd: float
-    verified_payout_usdc_inventory_usd: float
-    verified_base_inventory_usd: float
-    effective_stressed_payout_depth_usd: float
+    input_shock_basis: str = "USER_SCENARIO_INPUT"
+    total_pool_reserve_usd: Optional[float] = None
+    verified_payout_usdc_inventory_usd: Optional[float] = None
+    verified_base_inventory_usd: Optional[float] = None
+    effective_stressed_payout_depth_usd: Optional[float] = None
     max_haircut_cap_bp: int
     cash_buffer_bp: int
     liquidation_bonus_bp: int
@@ -653,7 +655,9 @@ class CollateralHaircutResponse(BaseModel):
     statistical_recommended_ltv_bp: Optional[int] = None
     safe_grid_capacity_usd: int
     capacity_classification: str
-    raw_split_invariance_verified: bool
+    raw_split_invariance_verified: Optional[bool] = None
+    raw_split_verification_note: str = ""
+    rfc6901_pointers: list[dict[str, str]] = Field(default_factory=list)
     empirical_tail_audit: EmpiricalTailAudit
     grid: list[CollateralGridRow]
     cross_pool_comparison: list[CollateralComparisonRow]

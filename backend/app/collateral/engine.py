@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from fractions import Fraction
+import math
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
@@ -24,6 +25,17 @@ from app.models import (
 B = 10_000
 STANDARD_GRID_USD: tuple[int, ...] = (1_000, 10_000, 50_000, 100_000)
 NY_TZ = ZoneInfo("America/New_York")
+USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+
+
+def _parse_nonneg_finite(raw: Any) -> Optional[float]:
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        v = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) and v >= 0.0 else None
 
 
 def stress_liquidation_bp(
@@ -181,28 +193,104 @@ class CollateralHaircutEngine:
         pool_addr = (bundle.get("primary_pool_by_symbol") or {}).get(req.symbol, "")
         comp_node = bundle.get("primary7_multi_composition") or {}
         provs: list[DataProvenance] = []
+        pointers: list[dict[str, str]] = []
         if comp_node.get("provenance"):
             provs.append(DataProvenance(**comp_node["provenance"]))
 
-        pool_attrs: dict[str, Any] = {}
-        dex_id = "raydium-clmm"
-        for row in ((comp_node.get("payload") or {}).get("data") or []):
+        rwa_id = spec.get("rwa_id")
+        if rwa_id:
+            rwa_doc = (bundle.get("rwa_by_id") or {}).get(rwa_id) or {}
+            if rwa_doc.get("provenance"):
+                provs.append(DataProvenance(**rwa_doc["provenance"]))
+            rwa_tokens = ((rwa_doc.get("payload") or {}).get("tokens")) or []
+            tok_idx = next(
+                (
+                    i
+                    for i, t in enumerate(rwa_tokens)
+                    if (t.get("platforms") or {}).get("solana") == mint
+                ),
+                None,
+            )
+            if tok_idx is not None:
+                pointers.append(
+                    {
+                        "source_id": f"coingecko_rwa_{rwa_id}",
+                        "endpoint_path": (rwa_doc.get("provenance") or {}).get("endpoint_path", ""),
+                        "doc_sha256_16": (rwa_doc.get("provenance") or {}).get("payload_sha256_16", ""),
+                        "pointer": f"/tokens/{tok_idx}/platforms/solana",
+                        "verified_mint": mint,
+                    }
+                )
+
+        matched_row: Optional[dict[str, Any]] = None
+        matched_idx: Optional[int] = None
+        dex_id = "unknown-dex"
+        for idx_row, row in enumerate((comp_node.get("payload") or {}).get("data") or []):
             attrs = row.get("attributes") or {}
-            if attrs.get("address") == pool_addr:
-                pool_attrs = attrs
+            if pool_addr and attrs.get("address") == pool_addr:
+                matched_row = row
+                matched_idx = idx_row
                 dex_id = (
                     (((row.get("relationships") or {}).get("dex") or {}).get("data") or {}).get("id")
                     or dex_id
                 )
                 break
 
-        total_res_usd = float(pool_attrs.get("reserve_in_usd") or 100_000.0)
-        payout_usdc_liq = float(pool_attrs.get("quote_token_liquidity_usd") or (total_res_usd * 0.5))
-        base_liq_usd = float(pool_attrs.get("base_token_liquidity_usd") or (total_res_usd * 0.5))
+        total_res_usd: Optional[float] = None
+        payout_usdc_liq: Optional[float] = None
+        base_liq_usd: Optional[float] = None
+        composition_verified = False
+
+        if matched_row is not None and matched_idx is not None:
+            attrs = matched_row.get("attributes") or {}
+            rels = matched_row.get("relationships") or {}
+            bm = str((((rels.get("base_token") or {}).get("data") or {}).get("id")) or "").removeprefix("solana_")
+            qm = str((((rels.get("quote_token") or {}).get("data") or {}).get("id")) or "").removeprefix("solana_")
+            t_res = _parse_nonneg_finite(attrs.get("reserve_in_usd"))
+            q_liq = _parse_nonneg_finite(attrs.get("quote_token_liquidity_usd"))
+            b_liq = _parse_nonneg_finite(attrs.get("base_token_liquidity_usd"))
+
+            if bm == mint and qm == USDC_MINT and t_res is not None and q_liq is not None:
+                total_res_usd = t_res
+                payout_usdc_liq = q_liq
+                base_liq_usd = b_liq if b_liq is not None else max(0.0, t_res - q_liq)
+                composition_verified = True
+                pointers.append(
+                    {
+                        "source_id": "coingecko_pools_multi_composition",
+                        "endpoint_path": (comp_node.get("provenance") or {}).get("endpoint_path", ""),
+                        "doc_sha256_16": (comp_node.get("provenance") or {}).get("payload_sha256_16", ""),
+                        "pointer": f"/data/{matched_idx}/attributes/quote_token_liquidity_usd",
+                        "verified_mint": USDC_MINT,
+                    }
+                )
+            elif qm == mint and bm == USDC_MINT and t_res is not None and b_liq is not None:
+                total_res_usd = t_res
+                payout_usdc_liq = b_liq
+                base_liq_usd = q_liq if q_liq is not None else max(0.0, t_res - b_liq)
+                composition_verified = True
+                pointers.append(
+                    {
+                        "source_id": "coingecko_pools_multi_composition",
+                        "endpoint_path": (comp_node.get("provenance") or {}).get("endpoint_path", ""),
+                        "doc_sha256_16": (comp_node.get("provenance") or {}).get("payload_sha256_16", ""),
+                        "pointer": f"/data/{matched_idx}/attributes/base_token_liquidity_usd",
+                        "verified_mint": USDC_MINT,
+                    }
+                )
 
         rpc_node = (bundle.get("solana_rpc_rwa_mints") or {}).get(mint) or {}
         if rpc_node.get("provenance"):
             provs.append(DataProvenance(**rpc_node["provenance"]))
+            pointers.append(
+                {
+                    "source_id": f"solana_rpc_mint_{req.symbol}",
+                    "endpoint_path": rpc_node["provenance"].get("endpoint_path", ""),
+                    "doc_sha256_16": rpc_node["provenance"].get("payload_sha256_16", ""),
+                    "pointer": "/result/value/data/parsed/info/freezeAuthority",
+                    "verified_mint": mint,
+                }
+            )
         rpc_val = (((rpc_node.get("payload") or {}).get("result") or {}).get("value")) or {}
         token_program = str(rpc_val.get("owner") or "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
         parsed_info = (((rpc_val.get("data") or {}).get("parsed") or {}).get("info")) or {}
@@ -221,14 +309,55 @@ class CollateralHaircutEngine:
             if (req.stress_mode == "NOW_OPEN" or req.symbol == "USDY")
             else req.closed_depth_retention_ratio
         )
-        # Effective one-sided USDC payout depth modeled conservatively from actual quote_token_liquidity_usd
-        eff_payout_depth_usd = max(500.0, payout_usdc_liq * depth_factor)
+        eff_payout_depth_usd: Optional[float] = (
+            payout_usdc_liq * depth_factor
+            if (composition_verified and payout_usdc_liq is not None)
+            else None
+        )
         fee_bp = 5 if req.symbol == "USDY" else 25
+
+        # Empirical split invariance requires paired raw/adjusted candle evidence + multiplier event for this symbol
+        split_ev = ((bundle.get("rwa_paired_raw_adjusted_splits") or {}).get(req.symbol)) if req.corporate_action_synced else None
+        if isinstance(split_ev, dict) and all(
+            k in split_ev for k in ("raw_units", "raw_unit_price_num", "raw_unit_price_den", "ui_multiplier")
+        ):
+            split_verified: Optional[bool] = verify_raw_split_invariance(
+                int(split_ev["raw_units"]),
+                Fraction(int(split_ev["raw_unit_price_num"]), int(split_ev["raw_unit_price_den"])),
+                Fraction(split_ev["ui_multiplier"]),
+            )
+            split_note = "Empirically verified against paired raw/adjusted corporate-action series."
+        else:
+            split_verified = None
+            split_note = (
+                "Withheld (null): corporate_action_synced is false."
+                if not req.corporate_action_synced
+                else "Withheld (null): offline bundle contains a single hourly series without paired raw/adjusted split candles."
+            )
 
         stress_tuples: list[Optional[tuple[int, int, bool]]] = []
         grid_rows: list[CollateralGridRow] = []
 
         for q_usd in STANDARD_GRID_USD:
+            if not composition_verified or eff_payout_depth_usd is None:
+                stress_tuples.append(None)
+                grid_rows.append(
+                    CollateralGridRow(
+                        collateral_notional_usd=q_usd,
+                        price_shock_bp=g_bp,
+                        execution_shortfall_bp=None,
+                        post_shock_fair_value_usd=round(q_usd * (B - g_bp) / B, 2),
+                        net_liquidation_proceeds_usd=None,
+                        implied_haircut_bp=None,
+                        cash_ceiling_ltv_bp=None,
+                        keeper_feasible=False,
+                        policy_ltv_bp=0,
+                        eligibility_state="UNKNOWN",
+                        reason="MISSING_OR_UNVERIFIED_PAYOUT_COMPOSITION",
+                    )
+                )
+                continue
+
             if not req.corporate_action_synced:
                 stress_tuples.append(None)
                 grid_rows.append(
@@ -249,9 +378,11 @@ class CollateralHaircutEngine:
                 continue
 
             v_post = q_usd * (B - g_bp) / B
-            # Single-pool CPMM/CLMM-proxy concession against verified payout-side USDC inventory + venue fee
-            impact_frac = 1.0 - (1.0 - fee_bp / B) / (1.0 + v_post / eff_payout_depth_usd)
-            e_bp = min(B, max(0, int(round(impact_frac * B))))
+            if eff_payout_depth_usd <= 0.0:
+                e_bp = B
+            else:
+                impact_frac = 1.0 - (1.0 - fee_bp / B) / (1.0 + v_post / eff_payout_depth_usd)
+                e_bp = min(B, max(0, int(round(impact_frac * B))))
 
             st = stress_liquidation_bp(
                 q_usd=q_usd,
@@ -268,7 +399,7 @@ class CollateralHaircutEngine:
             net_frac = max(Fraction(0), v_frac * (B - e_bp) / B - Fraction(req.fixed_fee_usd))
             within_cap = h_bp <= req.max_haircut_cap_bp
             eligible = keeper_ok and ltv_bp > 0 and within_cap
-            pol_ltv = ltv_bp if (keeper_ok and ltv_bp > 0) else 0
+            pol_ltv = ltv_bp if eligible else 0
             if not keeper_ok:
                 el_state = "INELIGIBLE"
                 rsn = f"KEEPER_UNPROFITABLE (e={e_bp}bp exceeds {req.liquidation_bonus_bp}bp bonus tolerance)"
@@ -296,19 +427,21 @@ class CollateralHaircutEngine:
             )
 
         cap_usd = prefix_grid_capacity_usd(stress_tuples, req.max_haircut_cap_bp)
-        cap_label = (
-            "AT_LEAST_100K_TESTED"
-            if cap_usd == 100_000
-            else ("NO_APPROVED_GRID" if cap_usd == 0 else f"UP_TO_{cap_usd}_USD_TESTED")
-        )
+        if not composition_verified:
+            cap_label = "UNKNOWN_MISSING_PAYOUT_COMPOSITION"
+        elif cap_usd == 100_000:
+            cap_label = "AT_LEAST_100K_TESTED"
+        elif cap_usd == 0:
+            cap_label = "NO_APPROVED_GRID"
+        else:
+            cap_label = f"UP_TO_{cap_usd}_USD_TESTED"
 
-        # Build side-by-side comparison against a real collapsed/thin long-tail pool from the verified cohort
         comparisons: list[CollateralComparisonRow] = [
             CollateralComparisonRow(
                 label=f"{req.symbol} / USDC ({dex_id})",
                 asset_class="verified_rwa_pool",
-                total_reserve_usd=round(total_res_usd, 2),
-                payout_side_inventory_usd=round(payout_usdc_liq, 2),
+                total_reserve_usd=round(total_res_usd, 2) if total_res_usd is not None else 0.0,
+                payout_side_inventory_usd=round(payout_usdc_liq, 2) if payout_usdc_liq is not None else 0.0,
                 shortfall_at_1k_bp=grid_rows[0].execution_shortfall_bp,
                 haircut_at_1k_bp=grid_rows[0].implied_haircut_bp,
                 keeper_at_1k=grid_rows[0].keeper_feasible,
@@ -322,14 +455,21 @@ class CollateralHaircutEngine:
         meme_candidates = [p for p in cohort_pools if p.asset_class == "long_tail_meme"]
         meme_candidates.sort(key=lambda p: p.reserve_in_usd)
         for mp in meme_candidates[:2]:
-            m_payout = max(1.0, mp.reserve_in_usd * 0.5)
+            m_payout = max(0.0, mp.reserve_in_usd * 0.5)
             v1k = 1_000.0 * (B - g_bp) / B
-            m_imp = 1.0 - (1.0 - mp.dex_fee_bps / B) / (1.0 + v1k / m_payout)
-            m_e_bp = min(B, max(0, int(round(m_imp * B))))
+            m_e_bp = (
+                B
+                if m_payout <= 0.0
+                else min(B, max(0, int(round((1.0 - (1.0 - mp.dex_fee_bps / B) / (1.0 + v1k / m_payout)) * B))))
+            )
             m_rows = []
             for q_m in STANDARD_GRID_USD:
                 vm = q_m * (B - g_bp) / B
-                em = min(B, max(0, int(round((1.0 - (1.0 - mp.dex_fee_bps / B) / (1.0 + vm / m_payout)) * B))))
+                em = (
+                    B
+                    if m_payout <= 0.0
+                    else min(B, max(0, int(round((1.0 - (1.0 - mp.dex_fee_bps / B) / (1.0 + vm / m_payout)) * B))))
+                )
                 m_rows.append(
                     stress_liquidation_bp(
                         q_m,
@@ -343,6 +483,7 @@ class CollateralHaircutEngine:
             m0 = m_rows[0]
             assert m0 is not None
             m_cap = prefix_grid_capacity_usd(m_rows, req.max_haircut_cap_bp)
+            m0_eligible = bool(m0[2] and m0[1] > 0 and m0[0] <= req.max_haircut_cap_bp)
             comparisons.append(
                 CollateralComparisonRow(
                     label=f"{mp.name} ({mp.dex_id})",
@@ -352,7 +493,7 @@ class CollateralHaircutEngine:
                     shortfall_at_1k_bp=m_e_bp,
                     haircut_at_1k_bp=m0[0],
                     keeper_at_1k=m0[2],
-                    policy_ltv_at_1k_bp=m0[1] if m0[2] else 0,
+                    policy_ltv_at_1k_bp=m0[1] if m0_eligible else 0,
                     safe_grid_capacity_usd=m_cap,
                     verdict="INELIGIBLE_KEEPER_FAIL" if not m0[2] else (
                         "NO_APPROVED_GRID" if m_cap == 0 else f"UP_TO_{m_cap}_USD_TESTED"
@@ -369,28 +510,33 @@ class CollateralHaircutEngine:
             dex_id=dex_id,
             token_program=token_program,
             issuer_freeze_authority_present=bool(freeze_auth),
-            evidence_grade="TAPE_AND_COMPOSITION_PROXY",
+            evidence_grade=(
+                "TAPE_AND_COMPOSITION_PROXY"
+                if composition_verified
+                else "INSUFFICIENT_COMPOSITION_DATA"
+            ),
             stress_mode=req.stress_mode,
-            total_pool_reserve_usd=round(total_res_usd, 2),
-            verified_payout_usdc_inventory_usd=round(payout_usdc_liq, 2),
-            verified_base_inventory_usd=round(base_liq_usd, 2),
-            effective_stressed_payout_depth_usd=round(eff_payout_depth_usd, 2),
+            input_shock_basis="USER_SCENARIO_INPUT",
+            total_pool_reserve_usd=round(total_res_usd, 2) if total_res_usd is not None else None,
+            verified_payout_usdc_inventory_usd=round(payout_usdc_liq, 2) if payout_usdc_liq is not None else None,
+            verified_base_inventory_usd=round(base_liq_usd, 2) if base_liq_usd is not None else None,
+            effective_stressed_payout_depth_usd=round(eff_payout_depth_usd, 2) if eff_payout_depth_usd is not None else None,
             max_haircut_cap_bp=req.max_haircut_cap_bp,
             cash_buffer_bp=req.cash_buffer_bp,
             liquidation_bonus_bp=req.liquidation_bonus_bp,
             keeper_max_tolerable_shortfall_bp=max_keeper_tol_bp,
-            statistical_recommended_ltv_bp=None if not tail_audit.statistical_tail_gate_passed else (
-                grid_rows[0].policy_ltv_bp if grid_rows and grid_rows[0].keeper_feasible else 0
-            ),
+            statistical_recommended_ltv_bp=None,
             safe_grid_capacity_usd=cap_usd,
             capacity_classification=cap_label,
-            raw_split_invariance_verified=verify_raw_split_invariance(10_000_000, Fraction(110, 1), 4),
+            raw_split_invariance_verified=split_verified,
+            raw_split_verification_note=split_note,
+            rfc6901_pointers=pointers,
             empirical_tail_audit=tail_audit,
             grid=grid_rows,
             cross_pool_comparison=comparisons,
             methodology_disclaimer=(
-                "Calculated by ZeroIllusion (COMPOUND_STRESS model on CoinGecko payout-side composition), not CoinGecko fields "
-                "and not Kamino, Drift, Marginfi, or broker-dealer regulatory margin parameters."
+                "Calculated by ZeroIllusion using user-input scenario shocks (closed_gap_shock_bp, cash_buffer_bp) on verified CoinGecko payout-side composition; "
+                "statistical_recommended_ltv_bp is withheld (null). Not CoinGecko fields and not Kamino, Drift, Marginfi, or regulatory margin parameters."
             ),
             provenance=provs,
         )

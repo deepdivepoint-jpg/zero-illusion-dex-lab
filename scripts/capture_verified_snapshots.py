@@ -37,9 +37,18 @@ def fnum(val: object, default: float = 0.0) -> float:
 
 
 def publish_capture(master, archive, destination):
-    # Historical receipts and RWA identity evidence keep their original collection times.
+    # Historical receipts, RWA identity evidence, and v0.4.x collateral addendum keep their original collection times.
     for key in ("mainnet_v1_rpc_envelopes", "rwa_verified_usdc_pools"):
         master[key] = archive[key]
+    if "v040_rwa_collateral_bundle" in archive:
+        master["v040_rwa_collateral_bundle"] = archive["v040_rwa_collateral_bundle"]
+        v4_specs = {
+            s.get("symbol")
+            for s in (master["v040_rwa_collateral_bundle"].get("rwa_specs") or [])
+            if s.get("mint")
+        }
+        if v4_specs != {"NVDAx", "AAPLx", "TSLAx", "SPYx", "GLDx", "USDY", "PAXG"}:
+            raise ValueError("Incomplete v040_rwa_collateral_bundle specs")
     receipts = master["mainnet_v1_rpc_envelopes"]
     statuses = {entry["result"]["meta"]["err"] is None for entry in receipts.values()
                 if entry["result"]["version"] == 1}

@@ -521,11 +521,11 @@ async function runCollateralHaircut() {
   document.getElementById("chSummaryBar").innerHTML = `
     <div class="bg-[#0b101b] p-3 rounded-lg border border-slate-800">
       <div class="text-[11px] text-slate-400">Total Reserve vs. USDC Payout Side</div>
-      <div class="font-bold text-white mt-1">${fmtPlainUsd(res.total_pool_reserve_usd)} / <span class="text-emerald-300">${fmtPlainUsd(res.verified_payout_usdc_inventory_usd)}</span></div>
+      <div class="font-bold text-white mt-1">${res.total_pool_reserve_usd !== null ? fmtPlainUsd(res.total_pool_reserve_usd) : "UNKNOWN"} / <span class="text-emerald-300">${res.verified_payout_usdc_inventory_usd !== null ? fmtPlainUsd(res.verified_payout_usdc_inventory_usd) : "UNKNOWN"}</span></div>
     </div>
     <div class="bg-[#0b101b] p-3 rounded-lg border border-slate-800">
-      <div class="text-[11px] text-slate-400">Stressed Payout Depth (${esc(res.stress_mode)})</div>
-      <div class="font-bold text-amber-300 mt-1">${fmtPlainUsd(res.effective_stressed_payout_depth_usd)}</div>
+      <div class="text-[11px] text-slate-400">Stressed Payout Depth (${esc(res.stress_mode)} · Scenario Input)</div>
+      <div class="font-bold text-amber-300 mt-1">${res.effective_stressed_payout_depth_usd !== null ? fmtPlainUsd(res.effective_stressed_payout_depth_usd) : "UNKNOWN"}</div>
     </div>
     <div class="bg-[#0b101b] p-3 rounded-lg border border-slate-800">
       <div class="text-[11px] text-slate-400">Keeper Max Tolerable Shortfall</div>
@@ -539,7 +539,17 @@ async function runCollateralHaircut() {
 
   const ta = res.empirical_tail_audit;
   document.getElementById("chTailAuditNote").textContent =
-    `Empirical Tail Gate: n=${ta.completed_windows_n} non-regular closures · max observed path drop=${ta.observed_max_path_drop_bp ?? "N/A"} bp · statistical_recommended_ltv=${res.statistical_recommended_ltv_bp ?? "null"} · ${ta.note}`;
+    `User-Input Scenario Shock Basis (${res.input_shock_basis}) · Empirical Tail Gate: n=${ta.completed_windows_n} non-regular closures · max observed path drop=${ta.observed_max_path_drop_bp ?? "N/A"} bp · statistical_recommended_ltv=${res.statistical_recommended_ltv_bp ?? "null"} · raw_split_verified=${res.raw_split_invariance_verified ?? "null (unpaired)"} · ${ta.note}`;
+
+  const chXray = document.querySelector('[data-xray="collateral-haircut"] .xray-trace');
+  if (chXray && Array.isArray(res.rfc6901_pointers) && res.rfc6901_pointers.length > 0) {
+    chXray.textContent = [
+      `[X-RAY] ZeroIllusion · Dynamic Provenance for ${res.symbol} (${res.mint})`,
+      ...res.rfc6901_pointers.map(
+        p => `  -> ${p.endpoint_path} | JSON Pointer: ${p.pointer} | SHA16: ${p.doc_sha256_16}`
+      ),
+    ].join("\n");
+  }
 
   document.getElementById("chGridBody").innerHTML = res.grid
     .map(r => `

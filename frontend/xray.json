@@ -49,16 +49,16 @@
   },
   "collateral-haircut": {
     "title": "ZeroIllusion · Liquidation-Adjusted Collateral Haircut & Keeper Feasibility",
-    "why": "Payout-side USDC inventory from multi-pool composition and non-regular hourly OHLCV windows drive exact integer-bp recovery ceilings and keeper participation gates.",
+    "why": "Payout-side USDC inventory from multi-pool composition and user-input scenario shocks drive exact integer-bp recovery ceilings and keeper participation gates; API responses attach exact per-asset RFC-6901 pointers.",
     "calls": [
       {
         "path": "/rwas/{id}?tokens=true&tokenized_market_data=true",
-        "pointer": "/tokens/0/platforms/solana",
+        "pointer": "/tokens/1/platforms/solana (NVDAx default; dynamic /tokens/{i} per selected RWA)",
         "docs": "https://docs.coingecko.com/reference/rwas-id"
       },
       {
         "path": "/onchain/networks/solana/pools/multi/{addresses}?include_composition=true",
-        "pointer": "/data/0/attributes/quote_token_liquidity_usd",
+        "pointer": "/data/0/attributes/quote_token_liquidity_usd (NVDAx default; dynamic /data/{i} per selected pool)",
         "docs": "https://docs.coingecko.com/reference/pools-addresses"
       },
       {
