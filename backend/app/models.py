@@ -17,6 +17,8 @@ class DataProvenance(BaseModel):
     fetched_at_utc: str
     payload_sha256_16: str
     is_cached: bool = False
+    rpc_attempts: list[Literal["null", "invalid", "error", "success"]] = Field(default_factory=list)
+    snapshot_fallback: bool = False
     candle_resolution_sec: Optional[int] = None
     unclosed_bars_dropped: int = Field(default=0, ge=0)
     synthetic: bool = False

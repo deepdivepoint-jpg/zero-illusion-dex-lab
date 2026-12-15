@@ -1,5 +1,9 @@
 # Change history
 
+## 0.4.3 · 2026-12-16
+
+- Try the next mainnet RPC when a finalized transaction lookup returns null or a mismatched transaction. Show which attempt succeeded and label any archive fallback.
+
 ## 0.4.2 · 2026-12-16
 
 Split verification requires separately sourced raw and adjusted observations tied to the same mint and event. The current archive has no such pair, so its status is unknown. Missing payout inventory stays unknown in comparisons. Coverage reports bars removed at both filtering stages. Queued requests recheck the circuit before dispatch.

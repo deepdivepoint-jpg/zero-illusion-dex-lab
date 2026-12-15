@@ -62,9 +62,12 @@ async function runLedgerReceipt(sigOverride) {
     });
     const badge = document.getElementById("lrStatusBadge");
     const okRes = res.native_residual_lamports === 0;
-    badge.textContent = `${res.status} · Residual ${res.native_residual_lamports}L`;
+    const src = res.provenance;
+    const sourceLabel = src.snapshot_fallback ? "SNAPSHOT FALLBACK"
+      : src.is_cached ? "SNAPSHOT" : `LIVE RPC #${src.rpc_attempts.length}`;
+    badge.textContent = `${sourceLabel} · ${res.status} · Residual ${res.native_residual_lamports}L`;
     badge.className = "badge mono " + (
-      res.status === "FailedOnChain"
+      src.snapshot_fallback || res.status === "FailedOnChain"
         ? "bg-amber-500/20 text-amber-300"
         : okRes
         ? "bg-emerald-500/15 text-emerald-300"
@@ -81,6 +84,7 @@ async function runLedgerReceipt(sigOverride) {
       <div class="text-[11px] text-slate-400 pt-1 border-t border-slate-800">Dedup: ${esc(rehopLine)}</div>
     `;
   } catch (err) {
+    document.getElementById("lrStatusBadge").textContent = "UNAVAILABLE";
     document.getElementById("lrSummaryBox").textContent = `Lookup unavailable in current mode: ${err.message || err}`;
   }
 }

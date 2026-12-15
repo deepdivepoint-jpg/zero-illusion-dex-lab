@@ -222,29 +222,51 @@ class SolanaRpcInspector:
         ]
         self.snapshot_path = snapshot_path
 
-    def _rpc_call(self, method: str, params: list[Any]) -> Any:
+    def _rpc_call(
+        self, method: str, params: list[Any], *, attempts: list[str] | None = None
+    ) -> Any:
         payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
-        last_err: Optional[Exception] = None
+        outcomes = attempts if attempts is not None else []
         for url in dict.fromkeys(self.fallback_rpc_urls):
             try:
                 with httpx.Client(
                     timeout=10.0,
                     headers={
                         "Content-Type": "application/json",
-                        "User-Agent": "ZeroIllusionDexLab/0.3",
+                        "User-Agent": "ZeroIllusionDexLab/0.4.3",
                     },
                 ) as client:
                     resp = client.post(url, json=payload)
                     resp.raise_for_status()
                     body = resp.json()
-                    if "error" in body:
-                        raise RuntimeError(
-                            f"Solana RPC error ({method}): {body['error']}"
-                        )
-                    return body.get("result")
-            except Exception as exc:
-                last_err = exc
-        raise RuntimeError(f"All Solana RPC endpoints failed for {method}: {last_err}")
+                    if not isinstance(body, dict) or "error" in body or "result" not in body:
+                        outcomes.append("error")
+                        continue
+                    result = body["result"]
+                    if method == "getTransaction":
+                        if result is None:
+                            outcomes.append("null")
+                            continue
+                        # Bind the response to the requested finalized transaction.
+                        tx = result.get("transaction") if isinstance(result, dict) else None
+                        signatures = tx.get("signatures") if isinstance(tx, dict) else None
+                        if (
+                            not isinstance(signatures, list)
+                            or not signatures
+                            or signatures[0] != params[0]
+                            or not isinstance(tx.get("message"), dict)
+                            or not isinstance(result.get("meta"), dict)
+                            or not isinstance(result.get("slot"), int)
+                        ):
+                            outcomes.append("invalid")
+                            continue
+                    outcomes.append("success")
+                    return result
+            except (httpx.HTTPError, ValueError, OSError):
+                outcomes.append("error")
+        if method == "getTransaction" and "null" in outcomes:
+            return None
+        raise RuntimeError(f"All Solana RPC endpoints failed for {method}")
 
     def get_current_slot(self) -> Optional[int]:
         try:
@@ -327,6 +349,7 @@ class SolanaRpcInspector:
 
         if raw_result is None and prefer_live:
             # Explicit maxSupportedTransactionVersion: 1 so Solana v1 envelopes never fail with -32015
+            attempts: list[str] = []
             res = self._rpc_call(
                 "getTransaction",
                 [
@@ -337,6 +360,7 @@ class SolanaRpcInspector:
                         "commitment": "finalized",
                     },
                 ],
+                attempts=attempts,
             )
             if isinstance(res, dict):
                 raw_result = res
@@ -346,12 +370,14 @@ class SolanaRpcInspector:
                     fetched_at_utc=datetime.now(timezone.utc).isoformat(),
                     payload_sha256_16=_sha16(res),
                     is_cached=False,
+                    rpc_attempts=attempts,
                     synthetic=False,
                 )
             else:
                 found = self._lookup_snapshot_tx(signature)
                 if found is not None:
                     raw_result, prov = found
+                    prov = prov.model_copy(update={"rpc_attempts": attempts, "snapshot_fallback": True})
 
         if raw_result is None or prov is None:
             return None
